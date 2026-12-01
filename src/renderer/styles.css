@@ -1262,6 +1262,11 @@ dialog.studio { width: min(96vw, 1500px); }
 .stglow { mix-blend-mode: screen; pointer-events: none; }
 .stnohit { pointer-events: none; }
 .stperson { cursor: pointer; transition: transform 1.4s ease-in-out; outline: none; }
+.stscene { cursor: crosshair; }
+.stwalking .stbob { animation-duration: .32s; }
+.stleft .stflip { transform: scaleX(-1); }
+.stdest { fill: none; stroke: #3fb950; stroke-width: .8; animation: stdest 1.2s ease-out forwards; pointer-events: none; }
+@keyframes stdest { 0% { opacity: 1; transform-box: fill-box; transform-origin: center; transform: scale(1.6); } 100% { opacity: 0; transform-box: fill-box; transform-origin: center; transform: scale(.6); } }
 .string { stroke: #3fb950; stroke-width: .9; animation: stpulse 1.2s ease-in-out infinite; }
 .stperson:focus-visible > ellipse:first-child { stroke: #58a6ff; stroke-width: .8; }
 .sttags { pointer-events: none; }
@@ -1303,7 +1308,8 @@ dialog.studio { width: min(96vw, 1500px); }
 @keyframes stpulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
   .stbob, .stblink, .stwave, .sttype, .stflash, .stclap, .stphone, .stflick, .sttally, .staurora, .stzzz, .string { animation: none; }
-  .stperson, .sttag { transition: none; }
+  .stperson, .sttag { transition: none !important; }
+  .stdest { animation: none; }
 }
 
 /* Конструктор персонажа */
@@ -1327,3 +1333,6 @@ dialog.studio { width: min(96vw, 1500px); }
 .stmark { fill: #3fb950; stroke: #0d1117; stroke-width: .4; animation: stbob 1.2s ease-in-out infinite; }
 .studiocard .cardhead strong + .help { font-size: .85rem; }
 .avatarpreview .field { width: 100%; }
+
+.studiograde { display: inline-block; margin-left: .4rem; padding: 0 .45rem; border-radius: 1rem; font-size: .8rem; font-weight: 600; vertical-align: middle; white-space: nowrap; }
+.studiocard .studiograde { margin: .25rem 0 0; justify-self: start; }

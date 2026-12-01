@@ -216,7 +216,7 @@ const LOOK_OPTIONS = {
   shoes: ['#f0f6fc', '#1b1f24', '#da3633', '#8b5a2b', '#388bfd', '#3fb950', '#e3b341', '#f778ba', '#8b949e'],
   acc: ['none', 'glasses', 'cap', 'phones', 'ushanka', 'scarf', 'badge', 'earrings', 'bow'],
 };
-const STUDIO_ITEMS = ['level2', 'level3', 'level4', 'softbox', 'camera', 'pc', 'mirror', 'sound', 'spot', 'slider', 'lounge', 'neon', 'plant'];
+const STUDIO_ITEMS = ['level2', 'level3', 'level4', 'softbox', 'camera', 'pc', 'mirror', 'sound', 'spot', 'slider', 'lounge', 'neon', 'plant', 'carpet', 'pouf', 'rails', 'robot', 'arri', 'bar', 'telescope'];
 const cleanNick = (value) => String(value ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 const cleanLook = (raw) => Object.fromEntries(Object.entries(LOOK_OPTIONS).filter(([field, options]) => options.includes(raw?.[field])).map(([field]) => [field, raw[field]]));
 const REF_KINDS = new Set(['group', 'student', 'equipment', 'teacher', 'role', 'notice', 'achievement', 'bonus', 'pastwork', 'flagname', 'unit', 'access']);

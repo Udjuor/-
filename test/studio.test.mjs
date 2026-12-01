@@ -19,25 +19,16 @@ test('внешность: по умолчанию от имени, своя со
   assert.ok(S.LOOK_OPTIONS.skin.length >= 10 && S.LOOK_OPTIONS.top.length >= 14 && S.LOOK_OPTIONS.topColor.length >= 18 && S.LOOK_OPTIONS.bottom.length >= 8);
 });
 
-test('роль в студии — из ролей в практиках, мероприятиях и заданиях, не выбирается', () => {
-  const ev = (id, type, date, roles, works) => ({ id, type, title: id, date, start: '10:00', end: '11:00', participants: Object.keys(roles).concat(['Аня']), roles, ...(works ? { works } : {}) });
-  assert.equal(S.studioRoleOf({ name: 'Аня', studioRole: 'mua' }, []), 'intern', 'выбранная раньше роль не действует');
+test('роль в студии — из справочника в событии текущей задачи; без дела роли нет', () => {
+  const event = { id: 'e1', type: 'event', title: 'Концерт', date: '2026-11-20', start: '10:00', end: '11:00', participants: ['Аня', 'Боря'], roles: { 'аня': 'Видеооператор' } };
+  const lesson = { id: 'l1', type: 'lesson', title: 'Пара', date: '2026-11-20', start: '10:00', end: '11:00', participants: ['Аня'], roles: { 'Аня': 'Фотограф' } };
+  assert.deepEqual(S.taskRole({ name: 'Аня', task: { eventId: 'e1' } }, [event]), { text: 'Видеооператор', kind: 'operator' }, 'роль как в справочнике');
+  assert.deepEqual(S.taskRole({ name: 'Аня', task: null }, [event]), { text: '', kind: '' }, 'ждёт — роли нет');
+  assert.deepEqual(S.taskRole({ name: 'Боря', task: { eventId: 'e1' } }, [event]), { text: '', kind: '' }, 'в событии без роли — роли нет');
+  assert.deepEqual(S.taskRole({ name: 'Аня', task: { eventId: 'l1' } }, [lesson]), { text: '', kind: '' }, 'у пар ролей не бывает');
+  assert.equal(S.taskRole({ name: 'Аня', task: { eventId: 'e1' } }, [{ ...event, roles: { 'Аня': 'Гардероб' } }]).kind, '', 'своя роль без позы в студии');
   assert.equal(S.roleFromText('Звукорежиссёр'), 'sound');
-  assert.equal(S.roleFromText('видеооператор'), 'operator');
-  assert.equal(S.roleFromText('Визажист'), 'mua');
   assert.equal(S.roleFromText('ведущий'), 'producer');
-  assert.equal(S.roleFromText('гардероб'), '');
-  const events = [
-    ev('old', 'practice', '2026-10-01', { 'Аня': 'Фотограф' }),
-    ev('new', 'event', '2026-11-20', { 'аня': 'Монтажёр' }),
-    ev('far', 'event', '2027-03-01', { 'Аня': 'Режиссёр' }),
-    ev('lesson', 'lesson', '2026-11-25', { 'Аня': 'Визажист' }),
-  ];
-  assert.equal(S.studioRoleOf({ name: 'Аня' }, events, '2026-12-01'), 'edit', 'последняя роль; далёкое будущее и пары не в счёт');
-  assert.equal(S.studioRoleOf({ name: 'Аня' }, events.slice(0, 1), '2026-12-01'), 'photo');
-  const works = [ev('w', 'task', '2026-11-28', {}, [{ id: 'w1', kind: 'podcastEdit', assignees: ['Аня'], due: '2026-12-05T18:00', handIn: {} }])];
-  assert.equal(S.studioRoleOf({ name: 'Аня' }, works, '2026-12-01'), 'sound', 'без ролей — по виду работы');
-  assert.equal(S.studioRoleName('intern'), 'Стажёр');
 });
 
 test('уровни и покупки: расширения по порядку, оборудование с нужного уровня, гонорар', () => {
@@ -125,4 +116,26 @@ test('пол по умолчанию и ник', () => {
   assert.equal(S.nickOf({ name: 'Неустроев Авдей' }), 'Авдей', 'ник по умолчанию — имя');
   assert.equal(S.nickOf({ name: 'Неустроев Авдей', nick: '  Ав<де>й 07!!  ' }), 'Авдей 07');
   assert.equal(S.cleanNick('очень-очень-длинный ник'), 'очень-очень-длин');
+});
+
+test('управление на поле: точка под нажатием, обход мебели, приказ по месту', () => {
+  const group = { studioBought: ['level2', 'pc'] };
+  // Экранная точка сцены — обратно в клетку пола.
+  const p = S.floorPoint(232 + (10 - 6) * 8, 44 + (10 + 6) * 4);
+  assert.deepEqual([Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10], [10, 6]);
+  // В парту не встать: ближайшее свободное место рядом с ней.
+  const free = S.freePoint(4, 12.5, group);
+  assert.ok(!S.obstacles(group).some(([x0, x1, y0, y1]) => free.x > x0 && free.x < x1 && free.y > y0 && free.y < y1), 'не внутри мебели');
+  assert.ok(Math.hypot(free.x - 4, free.y - 12.5) < 2.5, 'рядом с нажатием');
+  assert.deepEqual(S.freePoint(-5, 40, group), { x: 0.8, y: 17.2 }, 'не за стеной');
+  const person = { name: 'Аня', tasks: [{ id: 'cut', station: 'pc' }, { id: 'reel', station: 'desk' }] };
+  assert.deepEqual(S.commandAt(person, 22.1, 10.5, group), { kind: 'task', taskId: 'cut' }, 'к компьютеру — монтаж');
+  assert.deepEqual(S.commandAt(person, 15, 9.6, group), { kind: 'rest' }, 'к скамейке — отдых');
+  assert.equal(S.commandAt(person, 10, 6, group).kind, 'walk', 'в свободное место — идёт туда');
+  assert.equal(S.commandAt({ name: 'Боря', tasks: [{ id: 'plan', station: 'board' }] }, 4.2, 14, {}).kind, 'walk', 'чужое место без своей задачи — просто подходит');
+  assert.deepEqual(S.commandAt({ name: 'Вера', tasks: [{ id: 'cut', station: 'pc' }] }, 4.2, 14, {}), { kind: 'task', taskId: 'cut' }, 'нет компьютеров — монтаж за партой');
+  // Отправленный вручную стоит на своём месте без задачи; отдых важнее.
+  const cast = S.placeCast({ people: [person, { name: 'Гоша', tasks: [] }], group, spots: { 'Аня': [10, 6], 'Гоша': [11, 6] }, rest: { 'Гоша': true } });
+  assert.deepEqual([cast[0].at, cast[0].slot, cast[0].task], ['walk', [10, 6, 0, 0], null]);
+  assert.equal(cast[1].at, 'bench');
 });

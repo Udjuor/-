@@ -100,10 +100,8 @@ export const STUDIO_ROLES = [
   ['photo', 'Фотограф', 'камера'], ['operator', 'Оператор', 'камера на штативе'], ['light', 'Светотехник', 'свет'],
   ['sound', 'Звукорежиссёр', 'наушники и микрофон'], ['edit', 'Монтажёр', 'компьютер'], ['smm', 'SMM', 'телефон'],
   ['director', 'Режиссёр', 'хлопушка'], ['producer', 'Продюсер', 'планшет с планом'], ['mua', 'Визажист', 'кисть'],
-  ['intern', 'Стажёр', 'всё понемногу'],
 ];
 export const STUDIO_ROLE_IDS = STUDIO_ROLES.map(([id]) => id);
-export const studioRoleName = (role) => (STUDIO_ROLES.find(([id]) => id === role) ?? STUDIO_ROLES.at(-1))[1];
 
 /** Роль из текста роли в событии. Порядок важен: «звукорежиссёр» — звук, а не режиссёр. */
 const ROLE_WORDS = [
@@ -113,32 +111,17 @@ const ROLE_WORDS = [
 ];
 export const roleFromText = (text) => ROLE_WORDS.find(([, re]) => re.test(String(text).toLocaleLowerCase('ru')))?.[0] ?? '';
 
-/** Роль по виду работы — если в событиях роль не назначена. */
-const ROLE_OF_KIND = {
-  photoPick: 'photo', photoEdit: 'photo', clip: 'operator', concertEdit: 'edit', filmEdit: 'edit', videoEdit: 'edit', podcastEdit: 'sound',
-  stories: 'smm', reels: 'smm', news: 'smm', announce: 'smm', press: 'smm', poster: 'smm', script: 'director', shotlist: 'director',
-};
-
 /**
- * Роль в студии не выбирают: её дают практики, мероприятия и задания. Берётся роль из последнего события
- * (до двух недель вперёд), где студенту назначена роль; если ролей нет — по последней работе;
- * если нет и работ — стажёр.
+ * Роль в студии — та, что стоит у студента в справочнике ролей в событии его текущей задачи
+ * (практика, мероприятие, задание). Пока персонаж ничем не занят — ждёт или просто стоит, — роли нет.
+ * text — роль как в справочнике, kind — к какой работе в студии она ближе (поза и инструмент).
  */
-export function studioRoleOf(student, events = [], todayISO = '') {
-  const key = nameKey(student.name);
-  const until = todayISO ? shiftDays(todayISO, 14) : '9999-12-31';
-  const recent = events.filter((event) => isHeld(event) && (event.date ?? '') <= until).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-  for (const event of recent) {
-    if (!hasRoles(event)) continue;
-    const role = roleFromText(roleOf(event, student.name));
-    if (role) return role;
-  }
-  for (const event of recent) {
-    for (const work of worksOf(event)) {
-      if (ROLE_OF_KIND[work.kind] && work.assignees.some((who) => nameKey(who) === key)) return ROLE_OF_KIND[work.kind];
-    }
-  }
-  return 'intern';
+export function taskRole(person, events = []) {
+  const task = person.task;
+  if (!task) return { text: '', kind: '' };
+  const event = events.find((item) => item.id === task.eventId);
+  const text = event && hasRoles(event) ? String(roleOf(event, person.name)).trim() : '';
+  return { text, kind: roleFromText(text) };
 }
 
 /* Уровни и оборудование */
@@ -158,6 +141,13 @@ export const STUDIO_ITEMS = [
   { id: 'lounge', name: 'Зона отдыха', price: 900, level: 4, note: 'диван, кулер, торшер' },
   { id: 'neon', name: 'Неоновая вывеска', price: 500, level: 4, note: 'имя группы на стене' },
   { id: 'plant', name: 'Растение', price: 150, level: 4, note: 'зелёный уголок' },
+  { id: 'carpet', name: 'Ковёр', price: 200, level: 2, note: 'с орнаментом, в зоне ожидания' },
+  { id: 'pouf', name: 'Пуфики для отдыха', price: 250, level: 2, note: 'ещё три места в зоне ожидания' },
+  { id: 'rails', name: 'Рельсы', price: 700, level: 2, note: 'операторская тележка вдоль циклорамы' },
+  { id: 'robot', name: 'Роборука для камеры', price: 1500, level: 3, note: 'камера на манипуляторе у циклорамы' },
+  { id: 'arri', name: 'Камера Arriflex', price: 2500, level: 3, note: 'кинокамера на тележке' },
+  { id: 'bar', name: 'Бар', price: 1200, level: 4, note: 'стойка с табуретами: ещё три места' },
+  { id: 'telescope', name: 'Телескопический кран', price: 3000, level: 4, note: 'камера на длинной стреле над циклорамой' },
 ];
 export const STUDIO_ITEM_IDS = STUDIO_ITEMS.map((item) => item.id);
 export const studioItem = (id) => STUDIO_ITEMS.find((item) => item.id === id);
@@ -197,6 +187,9 @@ export const STATIONS = {
   // Две скамейки по три места; спящие садятся первыми.
   bench: { name: 'на скамейке ожидания', need: '', slots: [[13.5, 8.95, 0, 1], [15.0, 8.95, 0, 1], [16.5, 8.95, 0, 1], [13.5, 11.75, 0, 1], [15.0, 11.75, 0, 1], [16.5, 11.75, 0, 1]] },
 };
+/** Места ожидания из покупок: пуфики (лицом к нам) и табуреты у бара (спиной к нам). */
+const POUF_SEATS = [[18.4, 9.3, 0, 1], [19.9, 10.5, 0, 1], [18.5, 11.8, 0, 1]];
+const BAR_SEATS = [[20.4, 16.75, 1, 1], [21.8, 16.75, 1, 1], [23.2, 16.75, 1, 1]];
 // Кому не хватило скамеек — стоят рядом в зоне ожидания.
 for (let row = 0; row < 4; row += 1) for (const x of [18.3, 19.6]) STATIONS.bench.slots.push([x + (row % 2) * 0.3, 9.2 + row * 1.4, 0, 0]);
 
@@ -285,7 +278,7 @@ export const studioMembers = (group, groups, students) => groupMembers(group, gr
  * Расстановка: у кого есть задача — на её место (своя выбранная или первая по сроку), без задачи или
  * если студент сам отправил персонажа отдохнуть — на скамейку. Нет оборудования — работает за партой.
  */
-export function placeCast({ people, group, choice = {}, rest = {} }) {
+export function placeCast({ people, group, choice = {}, rest = {}, spots = {} }) {
   const have = owned(group);
   const level = studioLevel(group);
   const used = {};
@@ -300,6 +293,9 @@ export function placeCast({ people, group, choice = {}, rest = {} }) {
   const plan = people.map((person) => {
     const tasks = person.tasks;
     const picked = tasks.find((task) => task.id === choice[person.name]) ?? tasks[0] ?? null;
+    // Отведённый вручную персонаж стоит там, куда его отправили, и ничем не занят.
+    const spot = spots[person.name];
+    if (spot && !rest[person.name]) return { person, task: null, at: 'walk', slot: [spot[0], spot[1], 0, 0], note: '', idle: '' };
     const task = rest[person.name] ? null : picked;
     let at = task ? task.station : 'bench';
     let note = '';
@@ -309,20 +305,106 @@ export function placeCast({ people, group, choice = {}, rest = {} }) {
     return { person, task, at, slot, note, idle: hash(person.name) % 2 ? 'sleep' : 'phone' };
   });
   const waiting = plan.filter((item) => item.at === 'bench').sort((a, b) => Number(b.idle === 'sleep') - Number(a.idle === 'sleep'));
-  for (const item of waiting) {
-    item.slot = take('bench');
+  // Сначала скамейки, затем пуфики и бар, если они куплены, потом — стоя рядом.
+  const seats = [...STATIONS.bench.slots.slice(0, 6), ...(have.has('pouf') ? POUF_SEATS : []), ...(have.has('bar') ? BAR_SEATS : [])];
+  const standing = STATIONS.bench.slots.slice(6).filter(([x, y]) => !seats.some(([sx, sy]) => Math.hypot(sx - x, sy - y) < 1));
+  const waitSlots = [...seats, ...standing];
+  for (const [index, item] of waiting.entries()) {
+    item.slot = waitSlots[index] ?? null;
     // Стоя не спят: кому не хватило скамейки, сидит в телефоне.
     if (!item.slot?.[3]) item.idle = 'phone';
   }
   return plan.map(({ person, task, at, slot, note, idle }, n) => ({
     ...person,
-    task: at === 'bench' ? null : task,
+    task: at === 'bench' || at === 'walk' ? null : task,
     at,
     slot: slot ?? [16 + (n % 5), 12 + Math.floor(n / 5) * 0.8, 0, 0],
     note,
     idle: at === 'bench' ? idle : '',
     level,
   }));
+}
+
+/* Управление на поле */
+
+/** Мебель и техника, сквозь которые не ходят: [x0, x1, y0, y1] на полу. */
+export function obstacles(group) {
+  const have = owned(group);
+  const list = [[6.35, 7.85, 1.35, 2.85], [12.6, 17.4, 8.2, 9.0], [12.6, 17.4, 11.0, 11.8]];
+  for (const [x, y] of [[3, 12], [3, 15], [6.5, 12], [6.5, 15]]) list.push([x, x + 2.4, y, y + 1.2], [x + 0.7, x + 1.7, y + 1.5, y + 2.45]);
+  if (have.has('camera')) list.push([7.1, 8.4, 7.1, 8.3]);
+  if (have.has('camera') && have.has('slider')) list.push([5.5, 10, 8.4, 8.7]);
+  if (have.has('pc')) for (const y of [8, 11]) list.push([21, 25, y, y + 1.6], [21.6, 22.6, y + 1.9, y + 2.95]);
+  if (have.has('sound')) list.push([17.6, 17.9, 0, 5.4], [19, 23.5, 3.8, 4.8]);
+  if (have.has('mirror')) list.push([0, 1.3, 1.5, 6.5]);
+  if (have.has('lounge')) list.push([13.5, 16.5, 13.6, 14.6], [13, 17, 15.5, 16.8], [18.2, 18.8, 15.8, 16.4]);
+  if (have.has('plant')) list.push([11.3, 12.5, 16, 17.2]);
+  if (have.has('pouf')) for (const [x, y] of POUF_SEATS) list.push([x - 0.35, x + 0.35, y - 0.75, y - 0.15]);
+  if (have.has('bar')) list.push([19.5, 24.1, 15.4, 16.1]);
+  if (have.has('robot')) list.push([10.2, 11.0, 1.2, 2.0]);
+  if (have.has('arri')) list.push([9.7, 10.9, 9.1, 10.2]);
+  if (have.has('telescope')) list.push([12.5, 13.3, 3.4, 4.2]);
+  return list;
+}
+
+const MARGIN = 0.3;
+const onFloor = (x, y) => x >= 0.8 && x <= W - 0.8 && y >= 0.8 && y <= D - 0.8;
+const blocked = (x, y, list) => list.some(([x0, x1, y0, y1]) => x > x0 - MARGIN && x < x1 + MARGIN && y > y0 - MARGIN && y < y1 + MARGIN);
+
+/** Точка поля под экранной точкой сцены (координаты viewBox). */
+export function floorPoint(sx, sy) {
+  const u = (sx - 232) / 8;
+  const v = (sy - 44) / 4;
+  return { x: (u + v) / 2, y: (v - u) / 2 };
+}
+
+/** Ближайшее к точке свободное место на полу: не в мебели и не за стеной. */
+export function freePoint(x, y, group) {
+  const list = obstacles(group);
+  const fit = (px, py) => onFloor(px, py) && !blocked(px, py, list);
+  const cx = Math.min(Math.max(x, 0.8), W - 0.8);
+  const cy = Math.min(Math.max(y, 0.8), D - 0.8);
+  if (fit(cx, cy)) return { x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10 };
+  for (let r = 0.3; r <= 6; r += 0.3) {
+    for (let k = 0; k < 16; k += 1) {
+      const px = cx + r * Math.cos((k * Math.PI) / 8);
+      const py = cy + r * Math.sin((k * Math.PI) / 8);
+      if (fit(px, py)) return { x: Math.round(px * 10) / 10, y: Math.round(py * 10) / 10 };
+    }
+  }
+  return { x: 14, y: 10 };
+}
+
+/** Место работы рядом с точкой (до 1,5 клетки), если оно есть в студии. */
+export function stationAt(x, y, group) {
+  const have = owned(group);
+  let best = '';
+  let bestDistance = 1.5;
+  for (const [id, station] of Object.entries(STATIONS)) {
+    if (station.need && !have.has(station.need)) continue;
+    for (const [sx, sy] of station.slots) {
+      const distance = Math.hypot(sx - x, sy - y);
+      if (distance < bestDistance) { best = id; bestDistance = distance; }
+    }
+  }
+  return best;
+}
+
+/**
+ * Приказ выбранному персонажу — нажатие на поле: на место его задачи — берётся за неё,
+ * к скамейке — отдыхает, в любое другое место — идёт туда и стоит.
+ * Возвращает { kind: 'task' | 'rest' | 'walk', taskId?, point? }.
+ */
+export function commandAt(person, x, y, group) {
+  const station = stationAt(x, y, group);
+  if (station === 'bench') return { kind: 'rest' };
+  const have = owned(group);
+  // Задача без нужного оборудования делается за партой.
+  const placeOf = (item) => (STATIONS[item.station]?.need && !have.has(STATIONS[item.station].need) ? 'desk' : item.station);
+  const task = station && person.tasks.find((item) => placeOf(item) === station);
+  if (task) return { kind: 'task', taskId: task.id };
+  const point = freePoint(x, y, group);
+  return { kind: 'walk', point: [point.x, point.y] };
 }
 
 /* Рисование */
@@ -938,6 +1020,65 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
     box(11.3, 12.5, 16.0, 17.2, 0.7, 2.0, '#56d364', '#2ea043', '#1a7f37');
     box(11.6, 12.2, 16.3, 16.9, 2.0, 2.7, '#7ee787', '#3fb950', '#238636');
   }
+  // Ковёр с орнаментом в зоне ожидания.
+  if (have.has('carpet')) {
+    quad(floorQ(12.2, 18.2, 7.7, 13.0), '#7a1f3d', -4.3);
+    quad(floorQ(12.5, 17.9, 8.0, 12.7), '#9b2c4f', -4.25);
+    for (let x = 12.9; x < 17.6; x += 0.9) quad(floorQ(x, x + 0.45, 8.15, 8.45), '#e3b341', -4.2);
+    for (let x = 12.9; x < 17.6; x += 0.9) quad(floorQ(x, x + 0.45, 12.25, 12.55), '#e3b341', -4.2);
+  }
+  // Пуфики.
+  if (have.has('pouf')) {
+    const colors = [['#f778ba', '#c8508f'], ['#79c0ff', '#3f86c9'], ['#e3b341', '#b07d12']];
+    POUF_SEATS.forEach(([x, y], i) => cylinder(x, y - 0.45, 0, 0.55, 0.45, colors[i][0], colors[i][1], x + y - 0.45));
+  }
+  // Рельсы: две полосы со шпалами вдоль циклорамы, на них тележка.
+  if (have.has('rails')) {
+    for (let x = 3.4; x < 11.8; x += 0.7) quad(floorQ(x, x + 0.2, 10.0, 10.9), '#5c4630', -4.1);
+    quad(floorQ(3.2, 11.9, 10.15, 10.27), '#c9d1d9', -4.05);
+    quad(floorQ(3.2, 11.9, 10.63, 10.75), '#c9d1d9', -4.05);
+    box(5.4, 6.6, 10.0, 10.9, 0.05, 0.35, '#3d444d', '#21262d', '#161b22');
+  }
+  // Кинокамера Arriflex: тяжёлый корпус, две бобины кассеты сверху, компендиум, на тележке.
+  if (have.has('arri')) {
+    box(9.7, 10.9, 9.1, 10.2, 0, 0.35, '#3d444d', '#21262d', '#161b22');
+    box(10.2, 10.4, 9.55, 9.75, 0.35, 1.5, '#8b949e', '#6e7681', '#6e7681');
+    box(9.8, 10.9, 9.3, 9.95, 1.5, 2.15, '#2d333b', '#161b22', '#0d1117');
+    box(9.45, 9.8, 9.4, 9.85, 1.6, 2.05, '#1b1f24', '#0d1117', '#0d1117');
+    cylinder(10.1, 9.62, 2.15, 2.75, 0.32, '#3d444d', '#21262d', 10.2 + 9.62 + 0.1);
+    cylinder(10.65, 9.62, 2.15, 2.75, 0.32, '#3d444d', '#21262d', 10.65 + 9.62 + 0.1);
+    dot(10.85, 9.35, 2.05, 0.45, '#ff4d4d', 20.3, { class: 'sttally' });
+  }
+  // Роборука: основание, два звена с шарнирами, камера смотрит на подиум.
+  if (have.has('robot')) {
+    cylinder(10.6, 1.6, 0, 0.45, 0.4, '#f0883e', '#c4641f', 12.2);
+    line([[10.6, 1.6, 0.45], [10.6, 1.6, 1.9]], '#f0883e', 1.6, 12.3);
+    dot(10.6, 1.6, 1.9, 0.9, '#30363d', 12.35);
+    line([[10.6, 1.6, 1.9], [9.3, 2.0, 2.5]], '#f0883e', 1.3, 12.4);
+    dot(9.3, 2.0, 2.5, 0.75, '#30363d', 12.45);
+    box(8.5, 9.3, 1.75, 2.25, 2.15, 2.65, '#3d444d', '#161b22', '#21262d');
+    box(8.25, 8.5, 1.85, 2.15, 2.25, 2.55, '#58a6ff', '#1f6feb', '#1f6feb');
+  }
+  // Телескопический кран: стойка, длинная стрела над циклорамой с камерой, противовес.
+  if (have.has('telescope')) {
+    box(12.5, 13.3, 3.4, 4.2, 0, 0.3, '#30363d', '#21262d', '#161b22');
+    line([[12.9, 3.8, 0.3], [12.9, 3.8, 2.6]], '#8b949e', 1.1, 16.5);
+    line([[14.6, 4.4, 2.2], [9.2, 3.0, 3.6]], '#c9d1d9', 0.9, 17);
+    box(14.4, 15.0, 4.2, 4.8, 1.8, 2.4, '#484f58', '#30363d', '#21262d');
+    box(8.8, 9.5, 2.7, 3.3, 3.1, 3.6, '#3d444d', '#161b22', '#21262d');
+    dot(8.85, 3.0, 3.35, 0.45, '#58a6ff', 17.1);
+  }
+  // Бар: стойка, бутылки, табуреты.
+  if (have.has('bar')) {
+    box(19.5, 24.1, 15.4, 16.1, 0, 1.15, '#6e4a26', '#5c3d22', '#4a3018');
+    box(19.4, 24.2, 15.3, 16.2, 1.15, 1.3, '#d29922', '#b07d12', '#9e6a03');
+    [['#3fb950', 19.9], ['#d2a8ff', 20.5], ['#ffa657', 21.2], ['#79c0ff', 22.9], ['#f778ba', 23.6]].forEach(([color, x]) => box(x, x + 0.25, 15.5, 15.75, 1.3, 1.85, color, color, color));
+    glow(21.8, 15.8, 0, 16, 'url(#st-pink)', -4);
+    for (const [x, y] of BAR_SEATS) {
+      box(x - 0.08, x + 0.08, y - 0.08, y + 0.08, 0, 0.75, '#8b949e', '#6e7681', '#6e7681');
+      cylinder(x, y, 0.75, 0.85, 0.32, '#f85149', '#b62324', x + y + 0.2);
+    }
+  }
 
   // Персонажи.
   const people = el('g');
@@ -950,7 +1091,7 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
     const y = y0 - (sit && !back ? 1 : 0);
     const holder = el('g', { class: 'stperson', 'data-person': person.name, tabindex: 0, role: 'button', 'aria-label': labels.person?.(person) ?? person.name });
     holder.style.transform = `translate(${f(x)}px, ${f(y)}px)`;
-    holder.addEventListener('click', () => onPick(person.name));
+    holder.addEventListener('click', (event) => { event.stopPropagation(); onPick(person.name); });
     holder.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(person.name); } });
     holder.append(el('ellipse', { cx: 0, cy: 0, rx: 5.2, ry: 2.3, fill: '#000000', opacity: 0.42 }));
     if (selected === person.name) holder.append(el('ellipse', { cx: 0, cy: 0, rx: 7, ry: 3.2, fill: 'none', class: 'string' }));
@@ -958,7 +1099,8 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
     const bob = el('g', { class: 'stbob' }, [figure(person.look, { back: Boolean(back), sit: Boolean(sit), pose: wp.pose, tool: wp.tool, typing: wp.typing, sleep: wp.sleep })]);
     bob.style.animationDelay = `-${(n * 0.43).toFixed(2)}s`;
     paint(scale, person.look);
-    scale.append(bob);
+    // Отдельная группа для разворота по направлению ходьбы.
+    scale.append(el('g', { class: 'stflip' }, [bob]));
     holder.append(scale);
     if (wp.glow) holder.append(el('ellipse', { cx: 2, cy: -12, rx: 5, ry: 4, fill: 'url(#st-cool)', class: 'stglow stphone' }));
     if (wp.flash) {

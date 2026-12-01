@@ -7,7 +7,7 @@ import {
 
 import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
 import { petChange, petStatus } from './pet.mjs';
-import { LOOK_OPTIONS, LOOK_TABS, STUDIO_ITEMS, avatarSvg, buyState, cleanNick, lookLabel, lookOf, nickOf, NICK_MAX, personPoint, placeCast, presentToday, reputation, spentOf, studentTasks, studioLevel, studioMembers, studioRoleName, studioRoleOf, studioScene } from './studio.mjs';
+import { LOOK_OPTIONS, LOOK_TABS, STUDIO_ITEMS, avatarSvg, buyState, cleanNick, commandAt, floorPoint, lookLabel, lookOf, nickOf, NICK_MAX, personPoint, placeCast, presentToday, reputation, spentOf, studentTasks, studioLevel, studioMembers, studioScene, taskRole } from './studio.mjs';
 import { LANGUAGES, locale, t, tp, translatePage } from './i18n.mjs';
 
 const POLL_MS = 10_000;
@@ -3336,7 +3336,7 @@ function refreshPet() {
 }
 
 /** Что выбрано в окне студии. Задачу и отдых студент выбирает на этой панели; запись не нужна. */
-const studioView = { groupId: '', sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {}, moved: false, dragging: null, key: '' };
+const studioView = { groupId: '', sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {}, spot: {}, moved: false, dragging: null, key: '' };
 
 function studioData(group) {
   const clock = now();
@@ -3350,14 +3350,22 @@ function studioData(group) {
     name: student.name,
     nick: nickOf(student),
     look: lookOf(student),
-    role: studioRoleOf(student, state.allEvents, clock.iso),
     tasks: studentTasks(student.name, state.allEvents, at),
     grade: grades.get(nameKey(student.name)),
     here: here.has(nameKey(student.name)),
   }));
   // Замершая студия: все ждут на скамейке.
   const rest = pet.mood === 'dead' ? Object.fromEntries(people.map((person) => [person.name, true])) : studioView.rest;
-  const cast = placeCast({ people: people.filter((person) => person.here), group, choice: studioView.choice, rest });
+  // Роль — из справочника ролей в событии текущей задачи; без дела роли нет.
+  const cast = placeCast({ people: people.filter((person) => person.here), group, choice: studioView.choice, rest, spots: pet.mood === 'dead' ? {} : studioView.spot })
+    .map((person) => {
+      const role = taskRole(person, state.allEvents);
+      return { ...person, role: role.kind, roleText: role.text };
+    });
+  for (const person of people) {
+    const placed = cast.find((item) => item.name === person.name);
+    Object.assign(person, { role: placed?.role ?? '', roleText: placed?.roleText ?? '' });
+  }
   const earned = people.reduce((sum, person) => sum + Math.max(0, person.grade?.points ?? 0), 0);
   return {
     people, cast, pet, earned,
@@ -3370,6 +3378,7 @@ function studioData(group) {
 const STATION_NAMES = {
   camera: () => t('у камеры'), light: () => t('у света'), pc: () => t('за компьютером'), desk: () => t('за партой'), mirror: () => t('у зеркала'),
   panel: () => t('у панели'), board: () => t('у доски заказов'), mic: () => t('у микрофона'), cyc: () => t('у циклорамы'), bench: () => t('на скамейке ожидания'),
+  walk: () => t('стоит, куда отправили'),
 };
 const ZONE_NAMES = { cyc: () => t('ЦИКЛОРАМА'), sound: () => t('ЗВУК'), pc: () => t('МОНТАЖНАЯ'), mirror: () => t('ГРИМЁРКА'), desk: () => t('КЛАСС'), bench: () => t('ОЖИДАНИЕ') };
 
@@ -3434,21 +3443,67 @@ function pickStudent(name, cast, fromField = true) {
   drawStudio();
 }
 
-/** Перенос старых положений персонажей на новую сцену, чтобы переход на новое место был плавным. */
+/**
+ * Перенос старых положений персонажей на новую сцену: персонаж идёт на новое место шагом,
+ * со скоростью по расстоянию, и смотрит туда, куда идёт.
+ */
 function carryPositions(oldSvg, newSvg) {
   if (!oldSvg) return;
   const before = new Map();
   for (const node of oldSvg.querySelectorAll('[data-person]')) before.set(`${node.tagName}:${node.dataset.person}`, node.style.transform);
+  const point = (value) => (/translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(value ?? '') ?? []).slice(1).map(Number);
   const moved = [];
   for (const node of newSvg.querySelectorAll('[data-person]')) {
     const old = before.get(`${node.tagName}:${node.dataset.person}`);
     if (old && old !== node.style.transform) {
+      const [x0, y0] = point(old);
+      const [x1, y1] = point(node.style.transform);
+      const distance = Number.isFinite(x0) && Number.isFinite(x1) ? Math.hypot(x1 - x0, y1 - y0) : 0;
+      const seconds = Math.min(Math.max(distance / 45, 0.5), 3.5);
+      node.style.transitionDuration = `${seconds.toFixed(2)}s`;
+      node.classList.add('stwalking');
+      if (x1 < x0) node.classList.add('stleft');
+      setTimeout(() => node.classList.remove('stwalking', 'stleft'), seconds * 1000);
       moved.push([node, node.style.transform]);
       node.style.transform = old;
     }
   }
   if (!moved.length) return;
   requestAnimationFrame(() => requestAnimationFrame(() => { for (const [node, value] of moved) node.style.transform = value; }));
+}
+
+/** Приказ выбранному персонажу: нажатие на поле или стрелки на клавиатуре. */
+function commandStudent(name, data, x, y, marker = null) {
+  const person = data.cast.find((item) => item.name === name);
+  if (!person) {
+    toast(t('{0} сегодня не в студии', [name]));
+    return;
+  }
+  if (data.pet.mood === 'dead') {
+    toast(t('Студия замерла: сначала её нужно запустить заново.'));
+    return;
+  }
+  const order = commandAt(person, x, y, currentPetGroup());
+  delete studioView.rest[name];
+  delete studioView.spot[name];
+  if (order.kind === 'rest') studioView.rest[name] = true;
+  if (order.kind === 'task') studioView.choice[name] = order.taskId;
+  if (order.kind === 'walk') studioView.spot[name] = order.point;
+  drawStudio();
+  if (marker) {
+    const svg = $('studio').querySelector('.stscene');
+    const ring = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+    for (const [key, value] of Object.entries({ cx: marker.x, cy: marker.y, rx: 6, ry: 3, class: 'stdest' })) ring.setAttribute(key, value);
+    svg?.querySelector('.stzones')?.before(ring);
+    setTimeout(() => ring.remove(), 1200);
+  }
+}
+
+/** Грейд студента значком: звание и баллы. */
+function gradeChip(grade) {
+  if (!grade) return null;
+  const level = GRADE_LEVELS.findIndex((item) => item.name === grade.level);
+  return h('span', { class: `gradebadge level-${level} studiograde`, title: t('Грейд: {0}, баллов: {1}', [gradeName(grade.level), grade.points]) }, `${gradeName(grade.level)} · ${grade.points}`);
 }
 
 function studioCard(person, data, group) {
@@ -3459,8 +3514,10 @@ function studioCard(person, data, group) {
       h('div', {},
         h('strong', {}, person.nick),
         h('span', { class: 'help' }, person.name),
-        h('span', { class: 'help' }, `${t(studioRoleName(person.role))}, ${placeText(where)}`)),
+        h('span', { class: 'help' }, person.roleText ? t('Роль: {0}, {1}', [person.roleText, placeText(where)]) : placeText(where)),
+        gradeChip(person.grade)),
       h('button', { type: 'button', class: 'closebutton', 'aria-label': t('Закрыть'), onclick: close }, '×')),
+    h('p', { class: 'help studiocommand' }, t('Нажмите на место на поле — персонаж пойдёт туда. Стрелки на клавиатуре тоже двигают его.')),
     h('strong', {}, t('Текущие задачи')),
     person.tasks.length
       ? person.tasks.map((task) => h('button', {
@@ -3471,6 +3528,7 @@ function studioCard(person, data, group) {
         onclick: () => {
           studioView.choice[person.name] = task.id;
           delete studioView.rest[person.name];
+          delete studioView.spot[person.name];
           drawStudio();
         },
       }, h('span', {}, task.title === task.event ? task.title : t('{0} — {1}', [task.title, task.event])), h('small', {}, taskMeta(task))))
@@ -3480,6 +3538,7 @@ function studioCard(person, data, group) {
         type: 'button',
         onclick: () => {
           studioView.rest[person.name] = true;
+          delete studioView.spot[person.name];
           drawStudio();
         },
       }, t('Отдохнуть')),
@@ -3543,13 +3602,13 @@ function drawStudio({ quiet = false } = {}) {
     dialog.close();
     return;
   }
-  if (studioView.groupId !== group.id) Object.assign(studioView, { groupId: group.id, sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {} });
+  if (studioView.groupId !== group.id) Object.assign(studioView, { groupId: group.id, sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {}, spot: {} });
   const data = studioData(group);
   // Всё, что видно в окне: если не изменилось, при фоновом обновлении окно не трогаем.
   const key = JSON.stringify([
     group.id, group.name, group.studioBought, groups.map((item) => item.id), studioView.sel, canManage(),
-    data.cast.map((person) => [person.name, person.at, person.slot, person.task?.id, person.idle, person.note, person.look, person.role]),
-    data.people.map((person) => [person.name, person.here, person.look, person.role, person.tasks.map((task) => [task.id, task.due, task.late, task.rework])]),
+    data.cast.map((person) => [person.name, person.at, person.slot, person.task?.id, person.idle, person.note, person.look, person.role, person.roleText]),
+    data.people.map((person) => [person.name, person.here, person.look, person.role, person.grade?.points, person.tasks.map((task) => [task.id, task.due, task.late, task.rework])]),
     data.balance, data.rep, data.pet.mood, data.pet.health, data.pet.timeline.length, data.level,
   ]);
   if (quiet && key === studioView.key && dialog.querySelector('.stscene')) return;
@@ -3566,6 +3625,25 @@ function drawStudio({ quiet = false } = {}) {
   svg.setAttribute('viewBox', studioViewBox());
   panStudio(svg);
   carryPositions(oldSvg, svg);
+  // Прямое управление: выбран персонаж — нажатие на поле отправляет его туда.
+  svg.addEventListener('click', (event) => {
+    if (studioView.moved || !studioView.sel) return;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    const { x, y } = floorPoint(local.x, local.y);
+    commandStudent(studioView.sel, data, x, y, { x: local.x.toFixed(1), y: local.y.toFixed(1) });
+  });
+  // Стрелки двигают выбранного персонажа по полю на клетку.
+  dialog.onkeydown = (event) => {
+    const step = { ArrowUp: [-1, -1], ArrowDown: [1, 1], ArrowLeft: [-1, 1], ArrowRight: [1, -1] }[event.key];
+    if (!step || !studioView.sel || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+    const person = data.cast.find((item) => item.name === studioView.sel);
+    if (!person) return;
+    event.preventDefault();
+    const [sx, sy] = studioView.spot[person.name] ?? person.slot;
+    commandStudent(person.name, data, sx + step[0] * 0.8, sy + step[1] * 0.8);
+  };
   const zoom = (factor) => () => {
     studioView.zoom = Math.min(Math.max(studioView.zoom * factor, 1), 3);
     svg.setAttribute('viewBox', studioViewBox());
@@ -3586,7 +3664,7 @@ function drawStudio({ quiet = false } = {}) {
       }, '⤢')),
     selected
       ? studioCard(selected, data, group)
-      : h('p', { class: 'studiohint' }, t('Нажмите на своего персонажа: увидите его задачи и отправите работать. Поле двигается пальцем.')));
+      : h('p', { class: 'studiohint' }, t('Нажмите на своего персонажа, затем на место на поле — он пойдёт туда. На место своей задачи — возьмётся за работу, к скамейке — отдохнёт. Поле двигается пальцем.')));
   const team = h('section', {},
     h('h3', {}, t('Команда: в студии {0} из {1}', [data.cast.length, data.people.length])),
     h('div', { class: 'studioteam' }, data.people.map((person) => {
@@ -3599,7 +3677,7 @@ function drawStudio({ quiet = false } = {}) {
         'aria-pressed': String(person.name === studioView.sel),
         onclick: () => pickStudent(person.name, data.cast, false),
       }, avatarSvg(person.look, person.role),
-      h('span', {}, h('strong', {}, person.nick), h('small', {}, where?.task ? where.task.title : placeText(where))));
+      h('span', {}, h('strong', {}, person.nick, gradeChip(person.grade)), h('small', {}, where?.task ? [person.roleText && `${person.roleText}: `, where.task.title] : placeText(where))));
     })));
   const top = dialog.querySelector('.sheetbody')?.scrollTop ?? 0;
   dialog.replaceChildren(
@@ -3651,7 +3729,7 @@ function drawStudio({ quiet = false } = {}) {
 
 /* Конструктор персонажа */
 
-const avatarState = { studentId: '', look: null, role: '', tab: 'face' };
+const avatarState = { studentId: '', look: null, tab: 'face' };
 
 function avatarMembers() {
   const group = currentPetGroup();
@@ -3662,7 +3740,7 @@ function openAvatar(studentId) {
   const members = avatarMembers();
   const student = members.find((item) => item.id === studentId) ?? members[0];
   if (!student) return;
-  Object.assign(avatarState, { studentId: student.id, look: lookOf(student), role: studioRoleOf(student, state.allEvents, clock.iso), nick: nickOf(student), tab: avatarState.tab || 'face' });
+  Object.assign(avatarState, { studentId: student.id, look: lookOf(student), nick: nickOf(student), tab: avatarState.tab || 'face' });
   drawAvatar();
   if (!$('avatar').open) $('avatar').showModal();
 }
@@ -3707,14 +3785,14 @@ function drawAvatar() {
           id: 'avatar-who',
           onchange: (event) => {
             const next = members.find((item) => item.id === event.target.value);
-            if (next) set({ studentId: next.id, look: lookOf(next), role: studioRoleOf(next, state.allEvents, clock.iso), nick: nickOf(next) });
+            if (next) set({ studentId: next.id, look: lookOf(next), nick: nickOf(next) });
           },
         }, members.map((item) => h('option', { value: item.id, selected: item.id === student.id }, item.name)))),
       h('div', { class: 'avatarbody' },
         h('div', { class: 'avatarpreview' },
-          avatarSvg(look, avatarState.role),
+          avatarSvg(look),
           h('strong', {}, avatarState.nick || student.name),
-          h('small', {}, `${student.name}, ${t(studioRoleName(avatarState.role)).toLocaleLowerCase()}`)),
+          h('small', {}, student.name)),
           h('label', { class: 'field' }, h('span', { class: 'label' }, t('Ник')),
             h('input', {
               id: 'avatar-nick',
@@ -3734,7 +3812,7 @@ function drawAvatar() {
           }, name))),
           fields,
           h('p', { class: 'help' }, t('Персонажа собирает сам студент. В студии он появляется, когда студент отмечен на парах, и работает над своими задачами.')),
-          h('p', { class: 'help' }, t('Роль в студии выбирать не нужно: её дают роли в практиках, мероприятиях и заданиях.')))),
+          h('p', { class: 'help' }, t('Роль в студии выбирать не нужно: это роль из справочника, назначенная студенту в практике, мероприятии или задании, над которым он сейчас работает. Без дела роли нет.')))),
       failure),
     h('div', { class: 'sheetfoot' },
       h('button', {

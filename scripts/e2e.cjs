@@ -664,10 +664,27 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   // Персонаж дышит (анимация), поэтому нажимаем по его месту, не дожидаясь неподвижности.
   await someone.click({ force: true });
   await page.waitForSelector(`#studio .studiocard:has-text("${someoneName}")`);
+  await page.waitForSelector('#studio .studioteam .studiograde', { state: 'attached' });
   // Фоновое обновление данных (раз в 10 секунд) не пересобирает поле, если в студии ничего не изменилось.
   const scene = await page.$('#studio .stscene');
   await page.waitForTimeout(11000);
   assert.equal(await scene.evaluate((node) => node.isConnected), true, 'поле не пересобрано без изменений');
+  // Прямое управление: выбранный персонаж идёт туда, куда нажали на поле; стрелки двигают его.
+  const target = await page.$eval('#studio .stscene', (svg) => {
+    const point = new DOMPoint(232 + (10 - 6) * 8, 44 + (10 + 6) * 4).matrixTransform(svg.getScreenCTM());
+    return { x: point.x, y: point.y };
+  });
+  const walker = `#studio .stscene .stperson[data-person="${someoneName}"]`;
+  const standing = await page.$eval(walker, (node) => node.style.transform);
+  await page.mouse.click(target.x, target.y);
+  await page.waitForFunction((selector) => /стоит, куда отправили/.test(document.querySelector(selector)?.getAttribute('aria-label') ?? ''), walker);
+  // Персонаж идёт шагом: ждём, пока он двинется туда, куда нажали.
+  await page.waitForFunction((selector) => /translate\(264px, 108px\)/.test(document.querySelector(selector)?.style.transform ?? ''), walker);
+  const sent = await page.$eval(walker, (node) => node.style.transform);
+  assert.notEqual(sent, standing, 'персонаж пошёл на новое место');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(([selector, old]) => document.querySelector(selector)?.style.transform !== old, [walker, sent]);
+  await shot('studio-command');
   await page.click('#studio .studiocard .closebutton');
   await page.click('#studio [aria-label=Закрыть]');
 
