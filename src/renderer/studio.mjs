@@ -8,28 +8,34 @@ import { groupMembers, hasRoles, isHeld, nameKey, roleOf, rollCall, workDone, wo
 
 export const LOOK_OPTIONS = {
   body: ['m', 'f'],
-  skin: ['#f5d3b3', '#f0c8a0', '#e8b98f', '#d9a27a', '#c8956d'],
+  skin: ['#fbe3cf', '#f5d3b3', '#f0c8a0', '#e8b98f', '#e0b088', '#d9a27a', '#c8956d', '#b9805a', '#a06a48', '#8a5a3c', '#6e4630'],
   hair: ['short', 'spiky', 'bob', 'long', 'tail', 'bun', 'braid'],
   hairColor: ['#0f0b08', '#1b1410', '#5a3a22', '#8b4a2b', '#c9a36b', '#6e7681', '#b37bff'],
-  top: ['tee', 'hood', 'shirt', 'sweater', 'jacket', 'dress', 'national'],
-  topColor: ['#a371f7', '#388bfd', '#3fb950', '#e3b341', '#f778ba', '#f0883e', '#30363d', '#e6edf3'],
-  bottom: ['pants', 'jeans', 'skirt', 'shorts'],
-  bottomColor: ['#30363d', '#1f3b63', '#5c4630', '#6e2b4a'],
-  shoes: ['#f0f6fc', '#1b1f24', '#da3633'],
+  top: ['tee', 'polo', 'tank', 'striped', 'hood', 'shirt', 'blouse', 'sweater', 'cardigan', 'vest', 'jacket', 'coat', 'dress', 'national'],
+  topColor: ['#a371f7', '#c4b5fd', '#388bfd', '#79c0ff', '#2aa198', '#3fb950', '#a7f3d0', '#2d6a4f', '#e3b341', '#d2b48c', '#f0883e', '#da3633', '#7a1f3d', '#f778ba', '#f9c6d3', '#8b5a2b', '#6e7681', '#30363d', '#e6edf3'],
+  bottom: ['pants', 'jeans', 'joggers', 'cargo', 'leggings', 'shorts', 'skirt', 'longskirt'],
+  bottomColor: ['#30363d', '#1b1f24', '#8b949e', '#1f3b63', '#6c8fbf', '#5c4630', '#556b2f', '#d2b48c', '#6e2b4a', '#e6edf3'],
+  shoes: ['#f0f6fc', '#1b1f24', '#da3633', '#8b5a2b', '#388bfd', '#3fb950', '#e3b341', '#f778ba', '#8b949e'],
   acc: ['none', 'glasses', 'cap', 'phones', 'ushanka', 'scarf', 'badge', 'earrings', 'bow'],
 };
 
 /** Подписи вариантов: [поле, значение, название]. Цвета подписаны для экранного диктора. */
 export const LOOK_LABELS = [
   ['body', 'm', 'Мужской'], ['body', 'f', 'Женский'],
-  ['skin', '#f5d3b3', 'Очень светлая'], ['skin', '#f0c8a0', 'Светлая'], ['skin', '#e8b98f', 'Средняя'], ['skin', '#d9a27a', 'Смуглая'], ['skin', '#c8956d', 'Тёмная'],
+  ['skin', '#fbe3cf', 'Фарфоровая'], ['skin', '#f5d3b3', 'Очень светлая'], ['skin', '#f0c8a0', 'Светлая'], ['skin', '#e8b98f', 'Средняя'], ['skin', '#e0b088', 'Тёплая'], ['skin', '#d9a27a', 'Смуглая'],
+  ['skin', '#c8956d', 'Тёмная'], ['skin', '#b9805a', 'Бронзовая'], ['skin', '#a06a48', 'Карамельная'], ['skin', '#8a5a3c', 'Коричневая'], ['skin', '#6e4630', 'Очень тёмная'],
   ['hair', 'short', 'Короткая'], ['hair', 'spiky', 'Ёжик'], ['hair', 'bob', 'Каре'], ['hair', 'long', 'Длинная'], ['hair', 'tail', 'Хвост'], ['hair', 'bun', 'Пучок'], ['hair', 'braid', 'Коса'],
   ['hairColor', '#0f0b08', 'Чёрные'], ['hairColor', '#1b1410', 'Тёмные'], ['hairColor', '#5a3a22', 'Каштановые'], ['hairColor', '#8b4a2b', 'Рыжие'], ['hairColor', '#c9a36b', 'Русые'], ['hairColor', '#6e7681', 'Пепельные'], ['hairColor', '#b37bff', 'Фиолетовые'],
-  ['top', 'tee', 'Футболка'], ['top', 'hood', 'Худи'], ['top', 'shirt', 'Рубашка'], ['top', 'sweater', 'Свитер с орнаментом'], ['top', 'jacket', 'Куртка'], ['top', 'dress', 'Платье'], ['top', 'national', 'Якутский кафтан'],
-  ['topColor', '#a371f7', 'Фиолетовый'], ['topColor', '#388bfd', 'Синий'], ['topColor', '#3fb950', 'Зелёный'], ['topColor', '#e3b341', 'Жёлтый'], ['topColor', '#f778ba', 'Розовый'], ['topColor', '#f0883e', 'Оранжевый'], ['topColor', '#30363d', 'Чёрный'], ['topColor', '#e6edf3', 'Белый'],
-  ['bottom', 'pants', 'Брюки'], ['bottom', 'jeans', 'Джинсы'], ['bottom', 'skirt', 'Юбка'], ['bottom', 'shorts', 'Шорты'],
-  ['bottomColor', '#30363d', 'Графит'], ['bottomColor', '#1f3b63', 'Джинс'], ['bottomColor', '#5c4630', 'Коричневый'], ['bottomColor', '#6e2b4a', 'Бордо'],
-  ['shoes', '#f0f6fc', 'Белые кеды'], ['shoes', '#1b1f24', 'Чёрные ботинки'], ['shoes', '#da3633', 'Красные кеды'],
+  ['top', 'tee', 'Футболка'], ['top', 'polo', 'Поло'], ['top', 'tank', 'Майка'], ['top', 'striped', 'Лонгслив в полоску'], ['top', 'hood', 'Худи'], ['top', 'shirt', 'Рубашка'], ['top', 'blouse', 'Блузка'],
+  ['top', 'sweater', 'Свитер с орнаментом'], ['top', 'cardigan', 'Кардиган'], ['top', 'vest', 'Жилет с рубашкой'], ['top', 'jacket', 'Куртка'], ['top', 'coat', 'Пальто'], ['top', 'dress', 'Платье'], ['top', 'national', 'Якутский кафтан'],
+  ['topColor', '#a371f7', 'Фиолетовый'], ['topColor', '#c4b5fd', 'Лавандовый'], ['topColor', '#388bfd', 'Синий'], ['topColor', '#79c0ff', 'Голубой'], ['topColor', '#2aa198', 'Бирюзовый'], ['topColor', '#3fb950', 'Зелёный'],
+  ['topColor', '#a7f3d0', 'Мятный'], ['topColor', '#2d6a4f', 'Тёмно-зелёный'], ['topColor', '#e3b341', 'Жёлтый'], ['topColor', '#d2b48c', 'Бежевый'], ['topColor', '#f0883e', 'Оранжевый'], ['topColor', '#da3633', 'Красный'],
+  ['topColor', '#7a1f3d', 'Бордовый'], ['topColor', '#f778ba', 'Розовый'], ['topColor', '#f9c6d3', 'Пудровый'], ['topColor', '#8b5a2b', 'Коричневый'], ['topColor', '#6e7681', 'Серый'], ['topColor', '#30363d', 'Чёрный'], ['topColor', '#e6edf3', 'Белый'],
+  ['bottom', 'pants', 'Брюки'], ['bottom', 'jeans', 'Джинсы'], ['bottom', 'joggers', 'Джоггеры'], ['bottom', 'cargo', 'Карго'], ['bottom', 'leggings', 'Лосины'], ['bottom', 'shorts', 'Шорты'], ['bottom', 'skirt', 'Юбка'], ['bottom', 'longskirt', 'Длинная юбка'],
+  ['bottomColor', '#30363d', 'Графит'], ['bottomColor', '#1b1f24', 'Чёрный'], ['bottomColor', '#8b949e', 'Серый'], ['bottomColor', '#1f3b63', 'Джинс'], ['bottomColor', '#6c8fbf', 'Светлый джинс'],
+  ['bottomColor', '#5c4630', 'Коричневый'], ['bottomColor', '#556b2f', 'Хаки'], ['bottomColor', '#d2b48c', 'Бежевый'], ['bottomColor', '#6e2b4a', 'Бордо'], ['bottomColor', '#e6edf3', 'Белый'],
+  ['shoes', '#f0f6fc', 'Белые кеды'], ['shoes', '#1b1f24', 'Чёрные ботинки'], ['shoes', '#da3633', 'Красные кеды'], ['shoes', '#8b5a2b', 'Коричневые ботинки'], ['shoes', '#388bfd', 'Синие кроссовки'],
+  ['shoes', '#3fb950', 'Зелёные кеды'], ['shoes', '#e3b341', 'Жёлтые кроссовки'], ['shoes', '#f778ba', 'Розовые кеды'], ['shoes', '#8b949e', 'Серые кроссовки'],
   ['acc', 'none', 'Нет'], ['acc', 'glasses', 'Очки'], ['acc', 'cap', 'Кепка'], ['acc', 'phones', 'Наушники'], ['acc', 'ushanka', 'Ушанка'], ['acc', 'scarf', 'Шарф'], ['acc', 'badge', 'Бейдж студии'], ['acc', 'earrings', 'Серьги'], ['acc', 'bow', 'Бант'],
 ];
 export const lookLabel = (field, value) => LOOK_LABELS.find(([f, v]) => f === field && v === value)?.[2] ?? value;
@@ -59,8 +65,8 @@ export function defaultLook(name) {
   const pools = {
     body: [body],
     hair: body === 'f' ? ['long', 'bob', 'tail', 'bun', 'braid'] : ['short', 'spiky', 'short'],
-    top: body === 'f' ? ['tee', 'hood', 'shirt', 'sweater', 'jacket', 'dress'] : ['tee', 'hood', 'shirt', 'sweater', 'jacket'],
-    bottom: body === 'f' ? ['pants', 'jeans', 'skirt'] : ['pants', 'jeans'],
+    top: body === 'f' ? ['tee', 'hood', 'shirt', 'blouse', 'sweater', 'cardigan', 'striped', 'jacket', 'coat', 'dress'] : ['tee', 'polo', 'hood', 'shirt', 'striped', 'sweater', 'vest', 'jacket', 'coat'],
+    bottom: body === 'f' ? ['pants', 'jeans', 'skirt', 'longskirt', 'leggings', 'joggers'] : ['pants', 'jeans', 'joggers', 'cargo'],
     acc: ['none', 'none', 'none', 'glasses', 'phones', 'scarf', ...(body === 'f' ? ['earrings', 'bow'] : ['cap'])],
   };
   return Object.fromEntries(Object.entries(LOOK_OPTIONS).map(([field, options]) => {
@@ -363,7 +369,13 @@ function figure(look, { back = false, pose = 'down', tool = '', typing = false, 
   const female = look.body === 'f';
   const dress = look.top === 'dress';
   const tunic = look.top === 'national';
-  const longSleeves = ['hood', 'shirt', 'sweater', 'jacket', 'national'].includes(look.top);
+  const coat = look.top === 'coat';
+  const longSleeves = ['hood', 'shirt', 'sweater', 'jacket', 'national', 'striped', 'blouse', 'cardigan', 'vest', 'coat'].includes(look.top);
+  const tank = look.top === 'tank';
+  // У жилета рукава — от рубашки под ним.
+  const SLEEVE = look.top === 'vest' ? '#e6edf3' : TOP;
+  const skirtLike = ['skirt', 'longskirt'].includes(look.bottom);
+  const longSkirt = look.bottom === 'longskirt' && !dress && !tunic;
   const hs = look.hair;
   const longHair = ['long', 'braid'].includes(hs);
   // Ширина плеч и рук: у мужской фигуры шире.
@@ -383,18 +395,18 @@ function figure(look, { back = false, pose = 'down', tool = '', typing = false, 
   if (dress || tunic) { rows(30, 31, bodyL, bodyR, TOP); rows(32, tunic ? 35 : 36, bodyL - 1, bodyR + 1, TOP); }
 
   // Руки.
-  const sleeveEnd = longSleeves ? 27 : 22;
+  const sleeveEnd = longSleeves ? 27 : tank ? 17 : 22;
   const armDown = (x) => {
-    rows(18, sleeveEnd, x, x + 1, TOP);
+    if (sleeveEnd >= 18) rows(18, sleeveEnd, x, x + 1, SLEEVE);
     if (sleeveEnd < 27) rows(sleeveEnd + 1, 27, x, x + 1, SKIN);
     rows(28, 29, x, x + 1, SKIN);
   };
   if (pose === 'up') {
-    rows(8, 17, armL, armL + 1, TOP); rows(8, 17, armR, armR + 1, TOP);
+    rows(8, 17, armL, armL + 1, tank ? SKIN : SLEEVE); rows(8, 17, armR, armR + 1, tank ? SKIN : SLEEVE);
     rows(6, 7, armL, armL + 1, SKIN); rows(6, 7, armR, armR + 1, SKIN);
   } else if (pose === 'right') {
     armDown(armL);
-    rows(9, 17, armR, armR + 1, TOP); rows(7, 8, armR, armR + 1, SKIN);
+    rows(9, 17, armR, armR + 1, tank ? SKIN : SLEEVE); rows(7, 8, armR, armR + 1, SKIN);
   } else {
     armDown(armL); armDown(armR);
   }
@@ -405,6 +417,11 @@ function figure(look, { back = false, pose = 'down', tool = '', typing = false, 
     if (look.bottom === 'skirt') {
       rows(30, 31, bodyL, bodyR, BOTTOM); rows(32, 34, bodyL - 1, bodyR + 1, BOTTOM);
       rows(35, 40, 8, 10, SKIN); rows(35, 40, 13, 15, SKIN);
+    } else if (longSkirt) {
+      rows(30, 32, bodyL, bodyR, BOTTOM); rows(33, 36, bodyL - 1, bodyR + 1, BOTTOM); rows(37, 39, bodyL - 2, bodyR + 2, BOTTOM);
+      rows(40, 40, 8, 10, SKIN); rows(40, 40, 13, 15, SKIN);
+    } else if (look.bottom === 'leggings') {
+      rows(30, 32, 7, 16, BOTTOM); rows(33, 40, 8, 10, BOTTOM); rows(33, 40, 13, 15, BOTTOM);
     } else if (look.bottom === 'shorts') {
       rows(30, 33, 7, 16, BOTTOM); cut(11, 33); cut(12, 33);
       rows(34, 39, 8, 10, SKIN); rows(34, 39, 13, 15, SKIN); rows(40, 40, 8, 10, '#f0f6fc'); rows(40, 40, 13, 15, '#f0f6fc');
@@ -416,6 +433,8 @@ function figure(look, { back = false, pose = 'down', tool = '', typing = false, 
   } else {
     rows(legsFrom, 40, 8, 10, SKIN); rows(legsFrom, 40, 13, 15, SKIN);
   }
+  // Пальто ниже бёдер, поверх брюк.
+  if (coat) { rows(30, 35, bodyL, bodyR, TOP); cut(11, 35); cut(12, 35); }
   rows(41, 42, 6, 10, SHOES); rows(41, 42, 13, 17, SHOES); rows(43, 43, 6, 10, '#1b1f24'); rows(43, 43, 13, 17, '#1b1f24');
 
   // Голова: скруглённая, с подбородком.
@@ -491,7 +510,14 @@ function figure(look, { back = false, pose = 'down', tool = '', typing = false, 
     }
     // Одежда.
     const top = look.top;
-    if (top === 'tee' || dress) { shade(17, 18, 10, 13, SKIN, 1); }
+    if (top === 'tee' || dress || top === 'striped') { shade(17, 18, 10, 13, SKIN, 1); }
+    if (tank) { shade(17, 19, 9, 14, SKIN, 1); shade(17, 17, bodyL + 1, bodyL + 1, SKIN, 1); shade(17, 17, bodyR - 1, bodyR - 1, SKIN, 1); shade(18, 18, bodyL, bodyL, SKIN, 1); shade(18, 18, bodyR, bodyR, SKIN, 1); }
+    if (top === 'polo') { shade(17, 18, 8, 10, '#ffffff', 0.35); shade(17, 18, 13, 15, '#ffffff', 0.35); shade(17, 20, 11, 12, '#000000', 0.18); shade(18, 18, 11, 11, '#f0f6fc', 1); shade(20, 20, 11, 11, '#f0f6fc', 1); shade(22, 22, armL, armL + 1, '#ffffff', 0.25); shade(22, 22, armR, armR + 1, '#ffffff', 0.25); }
+    if (top === 'striped') for (let y = 19; y <= 29; y += 2) { shade(y, y, bodyL, bodyR, '#f0f6fc', 0.75); if (pose !== 'up') { shade(y, y, armL, armL + 1, '#f0f6fc', 0.75); if (pose === 'down') shade(y, y, armR, armR + 1, '#f0f6fc', 0.75); } }
+    if (top === 'blouse') { shade(17, 18, 8, 15, '#f0f6fc', 1); shade(18, 18, 11, 12, '#f778ba', 1); for (const y of [21, 24, 27]) shade(y, y, 11, 12, '#ffffff', 0.7); shade(26, 27, armL, armL + 1, '#ffffff', 0.25); shade(26, 27, armR, armR + 1, '#ffffff', 0.25); }
+    if (top === 'cardigan') { shade(17, 29, 10, 13, '#f0f6fc', 1); for (const y of [20, 23, 26]) { shade(y, y, 9, 9, '#e3b341', 1); shade(y, y, 14, 14, '#e3b341', 1); } shade(28, 29, bodyL, bodyR, '#000000', 0.15); }
+    if (top === 'vest') { shade(17, 22, 10, 13, '#e6edf3', 1); shade(19, 22, 11, 12, '#30363d', 1); shade(23, 23, 11, 12, '#30363d', 1); for (const y of [24, 26, 28]) shade(y, y, 11, 11, '#e3b341', 1); }
+    if (coat) { shade(17, 21, 10, 13, '#f0f6fc', 0.9); shade(17, 22, 9, 9, '#000000', 0.3); shade(17, 22, 14, 14, '#000000', 0.3); for (const y of [23, 26, 29, 32]) { shade(y, y, 9, 9, '#1b1f24', 1); shade(y, y, 14, 14, '#1b1f24', 1); } shade(27, 27, bodyL, bodyR, '#000000', 0.25); shade(30, 34, 11, 12, '#000000', 0.18); }
     if (top === 'hood') { shade(15, 17, 8, 15, '#000000', 0.25); shade(18, 22, 10, 10, '#f0f6fc', 1); shade(18, 22, 13, 13, '#f0f6fc', 1); shade(24, 27, 8, 15, '#000000', 0.2); shade(24, 24, 8, 15, '#ffffff', 0.1); }
     if (top === 'shirt') { shade(17, 18, 8, 10, '#f0f6fc', 1); shade(17, 18, 13, 15, '#f0f6fc', 1); shade(19, 29, 11, 12, '#000000', 0.12); for (const y of [20, 23, 26]) shade(y, y, 11, 11, '#f0f6fc', 1); shade(20, 21, 8, 9, '#000000', 0.2); }
     if (top === 'sweater') {
@@ -520,12 +546,16 @@ function figure(look, { back = false, pose = 'down', tool = '', typing = false, 
     if (hs === 'braid') for (let y = 16; y < 30; y += 3) shade(y, y, 11, 12, '#000000', 0.25);
   }
   // Брюки: стрелка и тень; джинсы — светлые швы; юбка — складки.
-  if (!dress && !tunic && look.bottom !== 'skirt' && look.bottom !== 'shorts') {
-    shade(30, 40, 15, 16, '#000000', 0.2);
+  if (!dress && !tunic && !skirtLike && look.bottom !== 'shorts') {
+    shade(33, 40, look.bottom === 'leggings' ? 15 : 16, look.bottom === 'leggings' ? 15 : 16, '#000000', 0.2);
+    if (look.bottom === 'joggers') { shade(39, 40, 7, 10, '#000000', 0.25); shade(39, 40, 13, 16, '#000000', 0.25); if (!back) { shade(30, 31, 11, 11, '#f0f6fc', 0.9); shade(30, 31, 12, 12, '#f0f6fc', 0.9); } shade(33, 38, 8, 8, '#ffffff', 0.12); }
+    if (look.bottom === 'cargo') { shade(34, 36, 7, 8, '#000000', 0.25); shade(34, 34, 7, 8, '#ffffff', 0.15); shade(34, 36, 15, 16, '#000000', 0.25); shade(34, 34, 15, 16, '#ffffff', 0.15); }
+    if (look.bottom === 'leggings') shade(33, 40, 8, 8, '#ffffff', 0.15);
     if (look.bottom === 'jeans') { shade(30, 40, 8, 8, '#ffffff', 0.14); shade(30, 40, 14, 14, '#ffffff', 0.14); shade(40, 40, 7, 10, '#ffffff', 0.22); shade(40, 40, 13, 16, '#ffffff', 0.22); }
   }
   if (look.bottom === 'skirt' && !dress && !tunic) for (const x of [8, 11, 14]) shade(31, 34, x, x, '#000000', 0.15);
-  if (!dress && !tunic) { shade(29, 29, bodyL, bodyR, '#1b1f24', 1); if (!back) shade(29, 29, 11, 12, '#e3b341', 1); }
+  if (longSkirt) { for (const x of [7, 10, 13, 16]) shade(32, 39, x, x, '#000000', 0.14); shade(39, 39, bodyL - 2, bodyR + 2, '#ffffff', 0.2); }
+  if (!dress && !tunic && !coat && !['cardigan', 'blouse'].includes(look.top)) { shade(29, 29, bodyL, bodyR, '#1b1f24', 1); if (!back) shade(29, 29, 11, 12, '#e3b341', 1); }
   // Рука отделена от туловища тенью.
   if (pose !== 'up') { shade(18, sleeveEnd, armL + 1, armL + 1, '#000000', 0.18); if (pose === 'down') shade(18, sleeveEnd, armR, armR, '#000000', 0.12); }
 
@@ -587,7 +617,7 @@ function figure(look, { back = false, pose = 'down', tool = '', typing = false, 
     if (top === 'sweater') for (let x = bodyL + 0.5; x < bodyR; x += 2) fine(x, 25, 0.5, 4, INK, 0.08);
     if (dress) { fine(bodyL, 26, bodyR - bodyL + 1, 0.5, INK, 0.2); fine(11.25, 25.5, 1.5, 1, LIGHT, 0.5); }
   }
-  if (!dress && !tunic && look.bottom !== 'skirt') {
+  if (!dress && !tunic && !skirtLike && !coat) {
     // Карманы, гульфик, колени, подгиб штанин.
     if (!back) {
       fine(7.5, 30.5, 2, 0.5, INK, 0.28);

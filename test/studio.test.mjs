@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import * as S from '../src/renderer/studio.mjs';
 
 test('внешность: по умолчанию от имени, своя сохраняется, чужие значения отбрасываются', () => {
@@ -11,6 +12,11 @@ test('внешность: по умолчанию от имени, своя со
   assert.equal(look.hair, 'tail');
   assert.equal(look.top, S.defaultLook('Иванов Пётр').top);
   assert.equal(S.LOOK_OPTIONS.eyes, undefined, 'цвета глаз нет');
+  // Варианты в окне и в хранилище совпадают, у каждого есть подпись.
+  const require = createRequire(import.meta.url);
+  assert.deepEqual(require('../src/main/store.js').LOOK_OPTIONS, S.LOOK_OPTIONS);
+  for (const [field, options] of Object.entries(S.LOOK_OPTIONS)) for (const value of options) if (field !== 'body') assert.ok(S.LOOK_LABELS.some(([f, v]) => f === field && v === value), `${field}=${value}`);
+  assert.ok(S.LOOK_OPTIONS.skin.length >= 10 && S.LOOK_OPTIONS.top.length >= 14 && S.LOOK_OPTIONS.topColor.length >= 18 && S.LOOK_OPTIONS.bottom.length >= 8);
 });
 
 test('роль в студии — из ролей в практиках, мероприятиях и заданиях, не выбирается', () => {

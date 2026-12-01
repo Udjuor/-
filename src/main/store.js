@@ -206,14 +206,14 @@ const PET_COATS_IDS = ['snow', 'cocoa', 'gold', 'sky', 'mint', 'night'];
 // Студия группы: варианты внешности персонажа, роли и оборудование — как в src/renderer/studio.mjs.
 const LOOK_OPTIONS = {
   body: ['m', 'f'],
-  skin: ['#f5d3b3', '#f0c8a0', '#e8b98f', '#d9a27a', '#c8956d'],
+  skin: ['#fbe3cf', '#f5d3b3', '#f0c8a0', '#e8b98f', '#e0b088', '#d9a27a', '#c8956d', '#b9805a', '#a06a48', '#8a5a3c', '#6e4630'],
   hair: ['short', 'spiky', 'bob', 'long', 'tail', 'bun', 'braid'],
   hairColor: ['#0f0b08', '#1b1410', '#5a3a22', '#8b4a2b', '#c9a36b', '#6e7681', '#b37bff'],
-  top: ['tee', 'hood', 'shirt', 'sweater', 'jacket', 'dress', 'national'],
-  topColor: ['#a371f7', '#388bfd', '#3fb950', '#e3b341', '#f778ba', '#f0883e', '#30363d', '#e6edf3'],
-  bottom: ['pants', 'jeans', 'skirt', 'shorts'],
-  bottomColor: ['#30363d', '#1f3b63', '#5c4630', '#6e2b4a'],
-  shoes: ['#f0f6fc', '#1b1f24', '#da3633'],
+  top: ['tee', 'polo', 'tank', 'striped', 'hood', 'shirt', 'blouse', 'sweater', 'cardigan', 'vest', 'jacket', 'coat', 'dress', 'national'],
+  topColor: ['#a371f7', '#c4b5fd', '#388bfd', '#79c0ff', '#2aa198', '#3fb950', '#a7f3d0', '#2d6a4f', '#e3b341', '#d2b48c', '#f0883e', '#da3633', '#7a1f3d', '#f778ba', '#f9c6d3', '#8b5a2b', '#6e7681', '#30363d', '#e6edf3'],
+  bottom: ['pants', 'jeans', 'joggers', 'cargo', 'leggings', 'shorts', 'skirt', 'longskirt'],
+  bottomColor: ['#30363d', '#1b1f24', '#8b949e', '#1f3b63', '#6c8fbf', '#5c4630', '#556b2f', '#d2b48c', '#6e2b4a', '#e6edf3'],
+  shoes: ['#f0f6fc', '#1b1f24', '#da3633', '#8b5a2b', '#388bfd', '#3fb950', '#e3b341', '#f778ba', '#8b949e'],
   acc: ['none', 'glasses', 'cap', 'phones', 'ushanka', 'scarf', 'badge', 'earrings', 'bow'],
 };
 const STUDIO_ITEMS = ['level2', 'level3', 'level4', 'softbox', 'camera', 'pc', 'mirror', 'sound', 'spot', 'slider', 'lounge', 'neon', 'plant'];
