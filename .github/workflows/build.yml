@@ -30,7 +30,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          $version = '${{ github.ref_name }}'.TrimStart('v')
+          # Метка вида v1.2.3; лишняя точка или пробел после «v» (v.1.2.3) не ломает сборку.
+          $version = '${{ github.ref_name }}'.TrimStart('v', 'V', '.', ' ')
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Метка релиза должна быть вида v1.2.3, а не ${{ github.ref_name }}" }
           npm version $version --no-git-tag-version --allow-same-version
 
       - name: Собрать установщик
