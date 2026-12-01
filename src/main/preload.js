@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('calendar', {
   setSize: (size) => ipcRenderer.invoke('size:set', size),
   printPaper: () => ipcRenderer.invoke('paper:print'),
   savePaperPdf: (fileName, title) => ipcRenderer.invoke('paper:pdf', fileName, title),
+  savePaperWord: (blocks, fileName, title) => ipcRenderer.invoke('paper:word', blocks, fileName, title),
   setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),

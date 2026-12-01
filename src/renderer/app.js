@@ -4495,9 +4495,47 @@ function drawMisconduct() {
       h('label', { class: 'field' }, h('span', { class: 'label' }, t('Какие меры уже приняты')), measures,
         h('p', { class: 'help' }, t('Попадёт в докладную. Если пусто — останется строка, чтобы дописать от руки.'))),
       h('div', { class: 'paperview', id: 'mc-preview' }, misconductSheet())),
-    h('div', { class: 'sheetfoot' }, printButtons(misconductSheet, () => t('Докладная {0}.pdf', [student?.name ?? '']))),
+    h('div', { class: 'sheetfoot' },
+      printButtons(misconductSheet, () => t('Докладная {0}.pdf', [student?.name ?? ''])),
+      h('button', {
+        class: 'plain', type: 'button', id: 'mc-word',
+        onclick: async () => {
+          const result = await api.savePaperWord(wordBlocks(misconductSheet()), t('Докладная {0}.docx', [student?.name ?? '']), t('Сохранить в Word'));
+          if (!result.ok) toast(t('Документ Word не сохранён: нет доступа к выбранной папке.'));
+          else if (result.value) toast(t('Докладная сохранена в Word и открыта.'));
+        },
+      }, t('Сохранить в Word'))),
   );
   measures.addEventListener('change', () => $('mc-preview').replaceChildren(misconductSheet()));
+}
+
+/**
+ * Лист на бумаге → блоки документа Word: адресат справа, заголовок по центру, текст по ширине
+ * с абзацным отступом, список с тире, таблица, подпись с отступом сверху.
+ */
+function wordBlocks(article) {
+  const text = (el) => el.textContent.replace(/\s+/g, ' ').trim();
+  const blocks = [];
+  for (const el of article.children) {
+    if (el.classList.contains('addressee')) {
+      for (const p of el.children) blocks.push({ text: text(p), indent: 5103 });
+      blocks.at(-1).after = 480;
+    } else if (el.tagName === 'H2') blocks.push({ text: text(el).toUpperCase(), align: 'center', bold: true, after: 120 });
+    else if (el.tagName === 'H3') blocks.push({ text: text(el), bold: true, before: 240, after: 120, keepNext: true });
+    else if (el.classList.contains('docdate')) blocks.push({ text: text(el), after: 240 });
+    else if (el.classList.contains('signature')) blocks.push({ text: text(el), before: 720 });
+    else if (el.tagName === 'UL' || el.tagName === 'OL') {
+      for (const li of el.children) blocks.push({ text: `– ${text(li)}`, align: 'both', firstLine: 709 });
+      blocks.at(-1).after = 120;
+    } else if (el.tagName === 'TABLE') {
+      blocks.push({
+        type: 'table',
+        head: [...el.querySelectorAll('thead th')].map(text),
+        rows: [...el.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map(text)),
+      });
+    } else if (text(el)) blocks.push({ text: text(el), align: 'both', firstLine: 709, after: 120 });
+  }
+  return blocks;
 }
 
 function misconductSheet() {
@@ -4514,7 +4552,7 @@ function misconductSheet() {
   const signer = state.settings?.memoSigner ?? '';
   return h('article', { class: 'paper misconductpaper' },
     h('div', { class: 'addressee' },
-      h('p', {}, t('Заместителю директора по учебной работе')),
+      h('p', {}, state.settings?.reportTo || t('Заместителю директора по учебной части')),
       h('p', {}, from_ ? t('от {0}', [from_]) : t('от ____________________'))),
     h('h2', {}, t('Докладная записка')),
     h('p', { class: 'docdate' }, long(clock.iso)),
@@ -5194,6 +5232,7 @@ async function openSettings() {
   const peers = h('input', { id: 's-peers', value: current.peers.join(', '), spellcheck: 'false', autocomplete: 'off' });
   const memoFrom = h('input', { id: 's-memo-from', value: current.memoFrom, autocomplete: 'off', maxlength: 60 });
   const memoSigner = h('input', { id: 's-memo-signer', value: current.memoSigner, autocomplete: 'off', maxlength: 60 });
+  const reportTo = h('input', { id: 's-report-to', value: current.reportTo ?? '', autocomplete: 'off', maxlength: 200 });
   const showAll = h('input', { id: 's-all', type: 'checkbox', checked: current.showAll });
   let theme = current.theme;
   const themeRow = h('div', { class: 'targets', role: 'group', 'aria-labelledby': 'l-theme' });
@@ -5240,6 +5279,7 @@ async function openSettings() {
         theme,
         memoFrom: memoFrom.value,
         memoSigner: memoSigner.value,
+        reportTo: reportTo.value,
       });
       if (!result.ok) {
         message.textContent = result.code === 'short-key' ? t('Ключ сети должен быть не короче 12 символов') : t('Настройки не сохранены: нет доступа к файлу настроек.');
@@ -5278,7 +5318,11 @@ async function openSettings() {
         h('div', { class: 'field settingnext' },
           h('label', { for: 's-memo-signer' }, t('Подпись')),
           memoSigner,
-          h('p', { class: 'help' }, t('Как под запиской, например Семенов И. А. Настраивается отдельно на каждом устройстве.')))),
+          h('p', { class: 'help' }, t('Как под запиской, например Семенов И. А. Настраивается отдельно на каждом устройстве.'))),
+        h('div', { class: 'field settingnext' },
+          h('label', { for: 's-report-to' }, t('Кому докладная')),
+          reportTo,
+          h('p', { class: 'help' }, t('Адресат докладной о нарушениях студента, например: Заместителю директора по учебной части Габышеву Р. А.')))),
       accessSection(),
       templateSection(),
       backupSection(),

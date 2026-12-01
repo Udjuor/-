@@ -1562,6 +1562,14 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await page.click('#misconduct [data-period=two]');
   assert.match(await page.textContent('#misconduct .misconductpaper'), /Принятые меры: проведена беседа/);
   await shot('misconduct');
+  // Докладная в Word: адресат из настроек, таблица нарушений, файл открывается в Word.
+  assert.match(await page.textContent('#misconduct .addressee'), /Заместителю директора по учебной части Габышеву Р\. А\./);
+  const reportDocx = path.join(home, 'Докладная.docx');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, reportDocx);
+  await page.click('#mc-word');
+  await page.waitForSelector('#toast:has-text("Докладная сохранена в Word")', { state: 'attached' });
+  const docXml = readZip(fs.readFileSync(reportDocx)).find((entry) => entry.name === 'word/document.xml').data.toString('utf8');
+  assert.match(docXml, /Габышеву Р\. А\.[\s\S]*ДОКЛАДНАЯ ЗАПИСКА[\s\S]*Тестов Ученик30[\s\S]*<w:tbl>[\s\S]*Пара без Ученика30[\s\S]*проведена беседа/);
   await page.click('#misconduct [aria-label=Закрыть]');
   await page.click('#signals .signal:has-text("Тестов Ученик30") >> text=Разобрались');
   await page.waitForSelector('#signals .signal:has-text("Тестов Ученик30")', { state: 'detached' });

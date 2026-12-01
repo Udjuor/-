@@ -7,6 +7,7 @@ const path = require('node:path');
 const { LANGUAGES, loadConfig, saveConfig, splitPeers } = require('./config');
 const { EventStore, PET_COATS_IDS, PET_KINDS, petKindLockKey, petKindLocked } = require('./store');
 const { buildMemo, templateFields } = require('./memo');
+const { buildWord } = require('./word');
 const { SyncNode, generateKey } = require('./sync');
 const { Access, POLICY_ID, fullCode, grantCode, newSecret, parseCode, secretPrint } = require('./access');
 const { firewallState, repairFirewall } = require('./netcheck');
@@ -690,6 +691,7 @@ function registerHandlers() {
     setupDone: config.setupDone,
     memoFrom: config.memoFrom,
     memoSigner: config.memoSigner,
+    reportTo: config.reportTo,
     version: app.getVersion(),
     platform: process.platform,
   }));
@@ -711,6 +713,7 @@ function registerHandlers() {
         theme: settings.theme ?? config.theme,
         memoFrom: String(settings.memoFrom ?? '').trim() || config.memoFrom,
         memoSigner: String(settings.memoSigner ?? '').trim() || config.memoSigner,
+        reportTo: String(settings.reportTo ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || config.reportTo,
       };
       saveConfig(homeDir(), config);
       nativeTheme.themeSource = config.theme;
@@ -763,6 +766,21 @@ function registerHandlers() {
     const pdf = await win.webContents.printToPDF({ pageSize: 'A4', printBackground: false, preferCSSPageSize: true });
     await fs.writeFile(result.filePath, pdf);
     return true;
+  }));
+
+  // Документ Word (докладная): сохраняется, куда выберет преподаватель, и сразу открывается для правки.
+  ipcMain.handle('paper:word', (_e, blocks, fileName, title) => managed(async () => {
+    if (!Array.isArray(blocks) || !blocks.length) throw Object.assign(new Error('empty'), { code: 'invalid' });
+    const result = await dialog.showSaveDialog(win, {
+      title,
+      defaultPath: path.join(app.getPath('documents'), String(fileName ?? '').replace(/[\\/:*?"<>|\r\n]/g, ' ').trim().slice(0, 120) || 'document.docx'),
+      filters: [{ name: 'Word', extensions: ['docx'] }],
+    });
+    if (result.canceled || !result.filePath) return '';
+    const target = result.filePath.toLowerCase().endsWith('.docx') ? result.filePath : `${result.filePath}.docx`;
+    await fs.writeFile(target, buildWord(blocks));
+    if (!process.env.KERDIIS_HOME) shell.openPath(target).catch(() => {});
+    return target;
   }));
 
   ipcMain.handle('sync:status', () => (sync ? sync.status() : { enabled: false, problem: syncProblem, peers: [], unreachable: [] }));

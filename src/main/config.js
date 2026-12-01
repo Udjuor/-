@@ -39,6 +39,7 @@ function saveConfig(homeDir, config) {
     `setupDone=${config.setupDone ? 1 : 0}`,
     `memoFrom=${config.memoFrom}`,
     `memoSigner=${config.memoSigner}`,
+    `reportTo=${config.reportTo}`,
     `backupDir=${config.backupDir}`,
     `summaryAuto=${config.summaryAuto ? 1 : 0}`,
     `summaryDir=${config.summaryDir}`,
@@ -81,6 +82,8 @@ function loadConfig(homeDir) {
       : (values.deviceId ? 'ru' : 'auto'),
     memoFrom: values.memoFrom || 'Семенова И. А.',
     memoSigner: values.memoSigner || 'Семенов И. А.',
+    // Кому докладная о нарушениях студента.
+    reportTo: values.reportTo || 'Заместителю директора по учебной части Габышеву Р. А.',
     backupDir: values.backupDir || path.join(homeDir, 'backups'),
     // Сводка для учебной части: сама сохраняется по понедельникам за прошлую неделю.
     summaryAuto: values.summaryAuto === '1',

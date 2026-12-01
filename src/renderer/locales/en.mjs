@@ -1476,7 +1476,14 @@ export default {
     "Обычная": "Regular",
     "Долгая": "Long",
     "Командная работа": "Team work",
-    "Работы": "Works"
+    "Работы": "Works",
+    "Докладная {0}.docx": "Report {0}.docx",
+    "Сохранить в Word": "Save to Word",
+    "Документ Word не сохранён: нет доступа к выбранной папке.": "The Word document was not saved: no access to the chosen folder.",
+    "Докладная сохранена в Word и открыта.": "The report has been saved to Word and opened.",
+    "Заместителю директора по учебной части": "To the Deputy Director for Academic Affairs",
+    "Кому докладная": "Report addressee",
+    "Адресат докладной о нарушениях студента, например: Заместителю директора по учебной части Габышеву Р. А.": "Who the report on a student's violations is addressed to, for example: To the Deputy Director for Academic Affairs R. A. Gabyshev"
   },
   "plurals": {
     "events": {
