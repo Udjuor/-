@@ -577,6 +577,10 @@ test('сдача, поручения, запись и заявки нормал�
   assert.deepEqual(noDeadline.handIn, {}, 'без срока нечего сдавать');
   const materials = await store.save({ ...sample, type: 'event', participants: ['Иванов'], deadline: '2026-11-12T18:00', handIn: { 'Иванов': 'done' } });
   assert.deepEqual(materials.handIn, {}, 'материалы мероприятия сдаются целиком');
+  // Группа техники: своя, без лишних пробелов; пустая не хранится.
+  const kit = await store.saveRef({ kind: 'equipment', name: 'Пульт', quantity: 2, category: '  Мой   набор ' });
+  assert.equal(kit.category, 'Мой набор');
+  assert.equal((await store.saveRef({ ...kit, category: ' ' }, kit.updatedAt)).category, undefined);
   // Студия: внешность персонажа у студента, покупки у группы.
   const studioGroup = await store.saveRef({ kind: 'group', name: 'Студия-1', studioBought: ['camera', 'level2', 'camera', 'yacht'] });
   assert.deepEqual(studioGroup.studioBought, ['level2', 'camera'], 'известное, без повторов, в постоянном порядке');
@@ -652,6 +656,21 @@ test('изменения с панели: предложение, замена, 
   assert.equal(await teacher.resolveProposal(declined.id, false), null);
   assert.equal((await teacher.list()).find((e) => e.id === task.id).title, 'Монтаж');
   await assert.rejects(teacher.resolveProposal(declined.id, true), { code: 'not-found' });
+  // Практика: студенты предлагают изменения, у практики из нескольких дней — на этот и все следующие дни.
+  const days = [];
+  for (const date of ['2026-11-02', '2026-11-03', '2026-11-04']) {
+    days.push(await teacher.save({ ...sample, type: 'practice', title: 'Практика на ТВ', date, place: 'НВК', participants: ['Иванов', 'Петров'], seriesId: '11111111-1111-4111-8111-111111111111', repeat: { every: 'day', until: '2026-11-04' } }));
+  }
+  const one = await panel.propose(days[0].id, { notes: 'Только первый день' });
+  assert.equal(one.scope, 'one');
+  await teacher.resolveProposal(one.id, true);
+  assert.deepEqual((await teacher.list()).filter((e) => e.seriesId).sort((a, b) => a.date.localeCompare(b.date)).map((e) => e.notes), ['Только первый день', '', '']);
+  const many = await panel.propose(days[1].id, { place: 'Студия', roles: { 'Петров': 'Оператор' }, date: '2026-11-20' }, '', 'following');
+  assert.equal(many.scope, 'following');
+  assert.deepEqual(many.changes, { place: 'Студия', roles: { 'Петров': 'Оператор' } }, 'дату на все дни не переносят');
+  await teacher.resolveProposal(many.id, true);
+  const after = (await teacher.list()).filter((e) => e.seriesId).sort((a, b) => a.date.localeCompare(b.date));
+  assert.deepEqual(after.map((e) => [e.date, e.place, e.roles['Петров'] ?? '']), [['2026-11-02', 'НВК', ''], ['2026-11-03', 'Студия', 'Оператор'], ['2026-11-04', 'Студия', 'Оператор']]);
 });
 
 test('праздничное оформление общее: одна запись на всю сеть', async (t) => {

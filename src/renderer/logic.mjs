@@ -305,6 +305,44 @@ export function parseEquipment(text) {
   }).filter((row) => row.name);
 }
 
+/**
+ * Группы техники в справочнике. Группу можно задать самому (любое название); если не задана —
+ * она угадывается по названию. Порядок групп постоянный, свои группы — после известных, по алфавиту.
+ */
+export const EQUIPMENT_GROUPS = [
+  ['Камеры', /камер|фотоаппарат|объектив|gopro|экшн|canon|nikon|sony|blackmagic|дрон|квадрокоптер/],
+  ['Штативы и стабилизаторы', /штатив|стедикам|стабилизатор|гимбал|слайдер|монопод|риг|кран/],
+  ['Свет', /свет|софтбокс|лампа|прожектор|led|осветит|отражат|рефлектор/],
+  ['Звук', /микрофон|петлич|радиосистем|наушник|рекордер|звук|колонк|пульт|микшер|аудио/],
+  ['Компьютеры и экраны', /ноутбук|компьютер|планшет|монитор|проектор|экран|телевизор|суфлёр|суфлер/],
+  ['Фоны и реквизит', /фон|циклорам|хромакей|реквизит|стойк/],
+  ['Кабели и питание', /кабел|провод|удлинит|аккумулятор|батаре|заряд|переходник|hdmi|sd|карт[аы] памяти/],
+];
+export const OTHER_EQUIPMENT_GROUP = 'Прочее';
+const KNOWN_GROUPS = EQUIPMENT_GROUPS.map(([name]) => name);
+
+/** Группа единицы техники: своя или угаданная по названию. */
+export function equipmentGroup(item) {
+  const own = String(item.category ?? '').trim();
+  if (own) return own;
+  const name = String(item.name ?? '').toLocaleLowerCase('ru');
+  return EQUIPMENT_GROUPS.find(([, re]) => re.test(name))?.[0] ?? OTHER_EQUIPMENT_GROUP;
+}
+
+/** Техника по группам: [[группа, единицы по алфавиту], …] — известные группы, свои, «Прочее». */
+export function groupEquipment(items) {
+  const map = new Map();
+  for (const item of items) {
+    const group = equipmentGroup(item);
+    if (!map.has(group)) map.set(group, []);
+    map.get(group).push(item);
+  }
+  const rank = (group) => (group === OTHER_EQUIPMENT_GROUP ? 2 : KNOWN_GROUPS.includes(group) ? 0 : 1);
+  return [...map.entries()]
+    .sort(([a], [b]) => rank(a) - rank(b) || (rank(a) === 0 ? KNOWN_GROUPS.indexOf(a) - KNOWN_GROUPS.indexOf(b) : a.localeCompare(b, 'ru')))
+    .map(([group, list]) => [group, list.sort((x, y) => x.name.localeCompare(y.name, 'ru'))]);
+}
+
 /** Разбирает вставленный список: столбец из Excel или строку через точку с запятой. */
 export const splitList = (text) => text.split(/[\r\n;\t]+/).map((s) => s.trim()).filter(Boolean);
 

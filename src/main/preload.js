@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('calendar', {
   proposals: () => ipcRenderer.invoke('proposals:list'),
   skin: () => ipcRenderer.invoke('skin:get'),
   setSkin: (mode) => ipcRenderer.invoke('skin:set', mode),
-  propose: (eventId, changes, note) => ipcRenderer.invoke('proposals:add', eventId, changes, note),
+  propose: (eventId, changes, note, scope) => ipcRenderer.invoke('proposals:add', eventId, changes, note, scope),
   resolveProposal: (id, approve) => ipcRenderer.invoke('proposals:resolve', id, approve),
   approveEvent: (id, base) => ipcRenderer.invoke('events:approve', id, base),
   declineEvent: (id, base) => ipcRenderer.invoke('events:decline', id, base),

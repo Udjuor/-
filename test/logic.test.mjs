@@ -1127,3 +1127,17 @@ test('работы мероприятия: сроки по виду, подск�
   const taskGrade = L.gradeReport({ events: [task], attendance: [], students, groups, from: '2026-09-01', to: '2026-11-30', nowISO: '2026-11-20', nowTime: '12:00' });
   assert.equal(taskGrade.find((row) => row.name === 'Аня').points, 8, 'монтаж ролика — долгая работа');
 });
+
+test('группы техники: своя группа или по названию, известные группы по порядку, «Прочее» в конце', () => {
+  assert.equal(L.equipmentGroup({ name: 'Камера Sony FX3' }), 'Камеры');
+  assert.equal(L.equipmentGroup({ name: 'Петличный микрофон' }), 'Звук');
+  assert.equal(L.equipmentGroup({ name: 'Софтбокс 60×90' }), 'Свет');
+  assert.equal(L.equipmentGroup({ name: 'Штатив Manfrotto' }), 'Штативы и стабилизаторы');
+  assert.equal(L.equipmentGroup({ name: 'Ноутбук' }), 'Компьютеры и экраны');
+  assert.equal(L.equipmentGroup({ name: 'Чайник' }), 'Прочее');
+  assert.equal(L.equipmentGroup({ name: 'Чайник', category: ' Кухня ' }), 'Кухня');
+  const groups = L.groupEquipment([{ name: 'Чайник' }, { name: 'Микрофон' }, { name: 'Б-камера' }, { name: 'А-камера' }, { name: 'Пульт', category: 'Мой набор' }]);
+  assert.deepEqual(groups.map(([group, list]) => [group, list.map((item) => item.name)]), [
+    ['Камеры', ['А-камера', 'Б-камера']], ['Звук', ['Микрофон']], ['Мой набор', ['Пульт']], ['Прочее', ['Чайник']],
+  ]);
+});

@@ -355,6 +355,13 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await page.keyboard.press('Tab');
   await page.click('#catalog .adder button:has-text("Добавить")');
   await page.waitForSelector('#catalog li:has-text("Камера"):has-text("2 шт.")');
+  // Техника по группам: угадывается по названию, свою группу можно задать.
+  await page.waitForSelector('#catalog .gearcat[data-group="Камеры"] li:has-text("Камера")');
+  await page.waitForSelector('#catalog .gearcat[data-group="Звук"] li:has-text("Микрофон")');
+  await page.click('#catalog .gearcat li:has-text("Проектор") button:has-text("Изменить")');
+  await page.fill('#c-category', 'Презентации');
+  await page.click('#catalog li.editing button:has-text("Сохранить")');
+  await page.waitForSelector('#catalog .gearcat[data-group="Презентации"] li:has-text("Проектор")');
   await shot('catalog-equipment');
   await page.click('#catalog [aria-label=Закрыть]');
 
@@ -828,8 +835,8 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   assert.match(await page.textContent('#gear tbody tr:has-text("Проектор")'), /Свободно/);
   await shot('gear');
   await page.fill('#g-search', 'камер');
-  await page.waitForFunction(() => document.querySelectorAll('#gear tbody tr').length === 1);
-  assert.match(await page.textContent('#gear tbody'), /Камера/);
+  await page.waitForFunction(() => document.querySelectorAll('#gear tbody tr:not(.geargroup)').length === 1);
+  assert.match(await page.textContent('#gear tbody'), /Камеры[\s\S]*Камера/, 'техника под заголовком своей группы');
   await page.click('#gear [aria-label=Закрыть]');
 
   // Программа работает в обычном окне: своих кнопок «Свернуть» и «Закрыть» нет.

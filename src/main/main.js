@@ -352,8 +352,8 @@ function registerHandlers() {
 
   // Изменения мероприятий и заданий с панели: предлагает панель, утверждает преподаватель.
   ipcMain.handle('proposals:list', () => respond(() => store.proposals()));
-  ipcMain.handle('proposals:add', (_e, eventId, changes, note) => respond(async () => {
-    const proposal = await store.propose(String(eventId), changes, String(note ?? ''));
+  ipcMain.handle('proposals:add', (_e, eventId, changes, note, scope) => respond(async () => {
+    const proposal = await store.propose(String(eventId), changes, String(note ?? ''), scope === 'following' ? 'following' : 'one');
     sync?.nudge();
     return proposal;
   }));

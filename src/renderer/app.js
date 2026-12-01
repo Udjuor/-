@@ -1,7 +1,7 @@
 import { CANCEL_REASONS, JOURNAL_ACTIONS, JOURNAL_FIELD_LABELS, SIGNAL_ABSENT_WEEK, SIGNAL_LATE_WEEK, SIGNAL_STREAK, balanceHints, attendanceIncidents, dutyRoster, earlySignals, signalFrom, isHeld, incidentSummary, portfolio } from './logic.mjs';
 import { qrPath } from './qr.mjs';
 import {
-  ABSENCE_REASONS, ABSENT_FROM_MINUTE, EVENT_TYPES, STUDY_DAY, isAllDay, MAX_REPEATS, REPEATS, practiceSpan, repeatDates, seriesFrom, LATE_FROM_MINUTE, actualStart, countsLateness, startDelay, OWN_CAMERA, activeNotices, addDays, addMonths, buildReport, busyFrom, TEMPLATE_FIELDS, deadlineAlerts, deadlineList, deadlineState, equipmentCount, equipmentLabel, equipmentNow, eventState, eventsOn, findConflicts, freeStock, fromISO, groupMembers, memoApplies, memoData, fromMinutes, hourRange, layoutDay,
+  ABSENCE_REASONS, ABSENT_FROM_MINUTE, EVENT_TYPES, STUDY_DAY, isAllDay, MAX_REPEATS, REPEATS, practiceSpan, repeatDates, seriesFrom, LATE_FROM_MINUTE, actualStart, countsLateness, startDelay, OWN_CAMERA, activeNotices, addDays, addMonths, buildReport, busyFrom, TEMPLATE_FIELDS, deadlineAlerts, deadlineList, deadlineState, equipmentCount, equipmentGroup, equipmentLabel, equipmentNow, groupEquipment, EQUIPMENT_GROUPS, OTHER_EQUIPMENT_GROUP, eventState, eventsOn, findConflicts, freeStock, fromISO, groupMembers, memoApplies, memoData, fromMinutes, hourRange, layoutDay,
   monthWeeks, nameKey, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
 } from './logic.mjs';
 
@@ -690,8 +690,8 @@ async function patchEvent(event, changes) {
 /* Изменения с панели на утверждение */
 
 /** Что панель может предложить изменить. Тип, отметки и сдачу меняет преподаватель. */
-const PROPOSABLE = ['title', 'date', 'start', 'end', 'allDay', 'place', 'responsible', 'notes', 'participants', 'equipment', 'deadline'];
-const PROPOSAL_TYPES = ['event', 'task'];
+const PROPOSABLE = ['title', 'date', 'start', 'end', 'allDay', 'place', 'responsible', 'notes', 'participants', 'equipment', 'deadline', 'roles'];
+const PROPOSAL_TYPES = ['event', 'task', 'practice'];
 
 const proposalsFor = (eventId) => state.proposals.filter((proposal) => proposal.eventId === eventId);
 
@@ -812,6 +812,7 @@ function drawProposals() {
           proposal.device || t('панель'),
           stampText(proposal.at),
         ])),
+        event && proposal.scope === 'following' && h('p', { class: 'notice', 'data-scope': 'following' }, t('Для этого и всех следующих дней практики: {0}. Дата не меняется.', [seriesFrom(event, state.allEvents).length])),
         event && event.updatedAt !== proposal.base && h('p', { class: 'notice' }, t('После предложения событие уже меняли. Слева — как записано сейчас.')),
         h('ul', { class: 'jfields' }, fields.map(journalField)),
         h('div', { class: 'targets' },
@@ -1504,7 +1505,8 @@ async function openForm(source = {}) {
     }),
     {
       tagLabel: (name) => gearLabel({ equipmentQty: draft.qty }, name),
-      suggest: () => [...refsOf('equipment').map((ref) => ref.name), ...state.allEvents.flatMap((e) => e.equipment)]
+      // Подсказки по группам справочника: камеры рядом с камерами, свет рядом со светом.
+      suggest: () => [...groupEquipment(refsOf('equipment')).flatMap(([, list]) => list.map((ref) => ref.name)), ...state.allEvents.flatMap((e) => e.equipment)]
         .filter((name) => name !== OWN_CAMERA),
     });
 
@@ -1609,8 +1611,18 @@ async function openForm(source = {}) {
       save.disabled = true;
       message.textContent = '';
       if (proposing) {
-        const changes = Object.fromEntries(PROPOSABLE.map((field) => [field, event[field]]));
-        const result = await api.propose(source.id, changes, '');
+        // Практика из нескольких дней: правку можно предложить на один день или на этот и все следующие.
+        const series = source.type === 'practice' && source.seriesId && seriesFrom(source, state.allEvents).length > 1;
+        if (series && !form.dataset.scope) {
+          save.disabled = false;
+          askScope();
+          return;
+        }
+        const scope = series && form.dataset.scope === 'following' ? 'following' : 'one';
+        const fields = scope === 'following' ? PROPOSABLE.filter((field) => field !== 'date') : PROPOSABLE;
+        const changes = Object.fromEntries(fields.map((field) => [field, event[field]]));
+        const result = await api.propose(source.id, changes, '', scope);
+        delete form.dataset.scope;
         save.disabled = false;
         if (!result.ok) {
           message.textContent = result.code === 'unchanged' ? t('Ничего не изменено.') : storeMessage(result);
@@ -1917,12 +1929,12 @@ async function addEquipment(rows, existing) {
   const known = new Set(existing.map((ref) => nameKey(ref.name)));
   const fresh = [];
   const repeated = [];
-  for (const { name, quantity } of rows) {
+  for (const { name, quantity, category } of rows) {
     if (known.has(nameKey(name))) {
       repeated.push(name);
     } else {
       known.add(nameKey(name));
-      fresh.push({ ref: { kind: 'equipment', name, quantity }, base: null });
+      fresh.push({ ref: { kind: 'equipment', name, quantity, ...(category ? { category } : {}) }, base: null });
     }
   }
   catalog.message = repeated.length ? t('Уже есть в списке: {0}', [repeated.join(', ')]) : '';
@@ -1966,6 +1978,9 @@ function refRow(ref, { confirmText = t('Удалить из списка?'), rem
     const limit = ref.kind === 'equipment'
       ? h('input', { id: 'c-qty', class: 'qtyinput', type: 'number', min: 0, value: ref.quantity ?? '', placeholder: t('Без лимита'), 'aria-label': t('Количество') })
       : null;
+    const category = ref.kind === 'equipment'
+      ? h('input', { id: 'c-category', value: ref.category ?? '', list: 'c-groups', placeholder: t(equipmentGroup({ name: ref.name })), autocomplete: 'off', 'aria-label': t('Группа техники'), title: t('Группа техники. Пусто — по названию') })
+      : null;
     const birthday = ref.kind === 'student' || ref.kind === 'teacher'
       ? h('input', { id: 'c-birthday', type: 'date', value: ref.birthday ?? '', max: now().iso, 'aria-label': t('День рождения'), title: t('День рождения') })
       : null;
@@ -1978,7 +1993,7 @@ function refRow(ref, { confirmText = t('Удалить из списка?'), rem
       ? h('label', { class: 'check hidepublic', title: t('Нет согласия на показ: на панелях в аудиториях человека не будет в грейде и поздравлениях') },
         h('input', { id: 'c-hide', type: 'checkbox', checked: ref.hidePublic === true }), t('Не показывать на панелях'))
       : null;
-    return h('li', { class: 'refrow editing' }, input, move, unit, limit, birthday, hide,
+    return h('li', { class: 'refrow editing' }, input, move, unit, limit, category, birthday, hide,
       h('button', {
         type: 'button',
         class: 'primary',
@@ -1987,7 +2002,7 @@ function refRow(ref, { confirmText = t('Удалить из списка?'), rem
           if (!name) return;
           catalog.message = '';
           await commitCatalog(await api.saveRefs([{
-            ref: { ...ref, name, ...(move ? { groupId: move.value } : {}), ...(limit ? { quantity: parseQuantity(limit.value) } : {}), ...(birthday ? { birthday: birthday.value } : {}), ...(hide ? { hidePublic: hide.querySelector('input').checked } : {}), ...(unit ? { unit: unit.value } : {}) },
+            ref: { ...ref, name, ...(move ? { groupId: move.value } : {}), ...(limit ? { quantity: parseQuantity(limit.value) } : {}), ...(category ? { category: category.value.trim() } : {}), ...(birthday ? { birthday: birthday.value } : {}), ...(hide ? { hidePublic: hide.querySelector('input').checked } : {}), ...(unit ? { unit: unit.value } : {}) },
             base: ref.updatedAt,
           }]));
         },
@@ -2092,19 +2107,37 @@ function teacherPane() {
     })), t('Добавьте преподавателей, чтобы выбирать ответственных.')));
 }
 
+/** Названия групп техники для подсказки: известные и свои. */
+const equipmentGroupNames = () => [...new Set([...EQUIPMENT_GROUPS.map(([name]) => t(name)), ...refsOf('equipment').map((item) => item.category).filter(Boolean), t(OTHER_EQUIPMENT_GROUP)])];
+
+/** Название группы для показа: известные группы переводятся, свои — как есть. */
+const groupTitle = (group) => (EQUIPMENT_GROUPS.some(([name]) => name === group) || group === OTHER_EQUIPMENT_GROUP ? t(group) : group);
+
 function equipmentPane() {
   const items = refsOf('equipment');
   const quantity = h('input', { id: 'c-add-qty', class: 'qtyinput', type: 'number', min: 0, placeholder: t('Без лимита'), 'aria-label': t('Количество, пусто означает без лимита') });
+  const category = h('input', { id: 'c-add-category', class: 'groupinput', list: 'c-groups', placeholder: t('Группа'), autocomplete: 'off', 'aria-label': t('Группа техники, пусто — по названию') });
+  const extra = h('span', { class: 'adderextra' }, quantity, category);
+  extra.value = '';
+  const groups = groupEquipment(items);
   return h('section', {},
-    addForm('c-add-equipment', t('Название или таблица из двух столбцов'), (text, count) => {
+    h('datalist', { id: 'c-groups' }, equipmentGroupNames().map((name) => h('option', { value: name }))),
+    addForm('c-add-equipment', t('Название или таблица из двух столбцов'), (text) => {
       const rows = parseEquipment(text);
-      if (rows.length === 1 && rows[0].quantity === null) rows[0].quantity = parseQuantity(count);
-      return addEquipment(rows, items);
-    }, quantity),
+      if (rows.length === 1 && rows[0].quantity === null) rows[0].quantity = parseQuantity(quantity.value);
+      const group = category.value.trim();
+      quantity.value = '';
+      return addEquipment(rows.map((row) => (group ? { ...row, category: group } : row)), items);
+    }, extra),
     h('p', { class: 'help' }, t('Количество ограничивает выбор в событиях с учётом пересечений по времени. Пустое поле означает «без лимита». Камеры студентов добавлять не нужно: отметьте «Своя камера» у студента.')),
-    refList(items.map((item) => refRow(item, {
-      detail: item.quantity === null ? t('Без лимита') : t('{0} шт.', [item.quantity]),
-    })), t('Добавьте технику, чтобы выбирать её в событиях.')));
+    h('p', { class: 'help' }, t('Техника собрана по группам: камеры, штативы, свет, звук и другие. Группа угадывается по названию; чтобы задать свою, укажите её при добавлении или нажмите «Изменить».')),
+    items.length
+      ? groups.map(([group, list]) => h('div', { class: 'gearcat', 'data-group': group },
+        h('h4', {}, groupTitle(group), h('span', { class: 'count' }, String(list.length))),
+        refList(list.map((item) => refRow(item, {
+          detail: item.quantity === null ? t('Без лимита') : t('{0} шт.', [item.quantity]),
+        })), '')))
+      : h('p', { class: 'help' }, t('Добавьте технику, чтобы выбирать её в событиях.')));
 }
 
 /* Итоги по ролям */
@@ -4881,6 +4914,7 @@ function journalValue(field, value) {
   if (field === 'workKind') return t(workKindName(value));
   if (field === 'team') return value ? t('да') : t('нет');
   if (field === 'works') return value.map((work) => t('{0}: {1}, до {2}', [workName(work), work.assignees.join(', '), momentText(work.due)])).join('; ');
+  if (field === 'roles') return Object.entries(value).map(([name, role]) => `${name} — ${role}`).join(', ') || '—';
   if (field === 'handIn') return Object.entries(value).map(([name, status]) => `${name}: ${handInLabel(status)}`).join(', ') || '—';
   if (Array.isArray(value)) return value.join(', ');
   return String(value);
@@ -5000,7 +5034,10 @@ function drawGearResult(box) {
   const cell = (...content) => h('td', {}, ...content);
   const quantity = (row) => (row.total === null ? String(row.used) : t('{0} из {1}', [row.used, row.total]));
   const nextText = (row) => (row.next ? `${row.next.date === now().iso ? '' : `${shortDay(row.next.date)}, `}${busyFrom(row.next)}, ${row.next.title}` : '–');
-  const lines = rows.flatMap((row) => {
+  // По группам справочника: строка-заголовок группы, под ней техника группы.
+  const refs = new Map(refsOf('equipment').map((ref) => [nameKey(ref.name), ref]));
+  const grouped = groupEquipment(rows.map((row) => ({ ...row, category: refs.get(nameKey(row.name))?.category ?? '' })));
+  const lines = grouped.flatMap(([group, list]) => [h('tr', { class: 'geargroup' }, h('th', { scope: 'colgroup', colspan: 8 }, groupTitle(group)))].concat(list.flatMap((row) => {
     const status = row.used === 0
       ? h('span', { class: 'gearstate free' }, t('Свободно'))
       : row.total !== null && row.used < row.total
@@ -5020,7 +5057,7 @@ function drawGearResult(box) {
       cell(event.place || '–'),
       cell(event.end),
       i === 0 && tail));
-  });
+  })));
   const busy = rows.filter((row) => row.used > 0).length;
   box.replaceChildren(
     h('p', { class: 'rollsummary' }, t('Сейчас в работе: {0} из {1}. Обновлено в {2}', [busy, rows.length, now().time])),

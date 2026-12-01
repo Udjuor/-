@@ -1662,7 +1662,19 @@ export default {
     "Пол": "Body",
     "Роль в студии выбирать не нужно: её дают роли в практиках, мероприятиях и заданиях.": "You don't choose a studio role: it comes from roles in practices, events and tasks.",
     "Стажёр": "Intern",
-    "всё понемногу": "a bit of everything"
+    "всё понемногу": "a bit of everything",
+    "Для этого и всех следующих дней практики: {0}. Дата не меняется.": "For this and all following days of the practice: {0}. The date does not change.",
+    "Группа техники": "Equipment group",
+    "Группа техники. Пусто — по названию": "Equipment group. Empty means by name",
+    "Группа техники, пусто — по названию": "Equipment group, empty means by name",
+    "Техника собрана по группам: камеры, штативы, свет, звук и другие. Группа угадывается по названию; чтобы задать свою, укажите её при добавлении или нажмите «Изменить».": "Equipment is grouped: cameras, tripods, lights, sound and more. The group is guessed from the name; to set your own, enter it when adding or click “Edit”.",
+    "Камеры": "Cameras",
+    "Штативы и стабилизаторы": "Tripods and stabilizers",
+    "Свет": "Lights",
+    "Компьютеры и экраны": "Computers and screens",
+    "Фоны и реквизит": "Backdrops and props",
+    "Кабели и питание": "Cables and power",
+    "Прочее": "Other"
   },
   "plurals": {
     "events": {

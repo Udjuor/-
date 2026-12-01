@@ -434,6 +434,9 @@ function normalizeRef(raw) {
   if (raw.kind === 'equipment') {
     // Пустое количество означает «без лимита».
     ref.quantity = Number.isInteger(raw.quantity) && raw.quantity >= 0 ? raw.quantity : null;
+    // Группа в справочнике: своя или пусто (тогда угадывается по названию).
+    ref.category = String(raw.category ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!ref.category) delete ref.category;
   }
   const valid = ID_RE.test(ref.id) && ref.name && (raw.kind !== 'student' || ID_RE.test(ref.groupId));
   return valid ? ref : null;
@@ -578,9 +581,11 @@ function normalizeChange(raw) {
 
 /** Запись для хранения и обмена: мероприятие, справочник, отметки или отметка об удалении. */
 /** Что можно предложить изменить с панели. Тип, отметки и сдачу меняет только преподаватель. */
-const PROPOSABLE = ['title', 'date', 'start', 'end', 'allDay', 'place', 'responsible', 'notes', 'participants', 'equipment', 'deadline'];
-/** С панели изменения предлагают для мероприятий и заданий. */
-const PROPOSAL_TYPES = new Set(['event', 'task']);
+const PROPOSABLE = ['title', 'date', 'start', 'end', 'allDay', 'place', 'responsible', 'notes', 'participants', 'equipment', 'deadline', 'roles'];
+/** С панели изменения предлагают для мероприятий, заданий и практики. */
+const PROPOSAL_TYPES = new Set(['event', 'task', 'practice']);
+/** У практики из нескольких дней правку можно предложить на «этот и все следующие дни»: всё, кроме даты. */
+const SERIES_PROPOSABLE = PROPOSABLE.filter((field) => field !== 'date');
 
 /** Предложенные с панели изменения события: ждут утверждения преподавателем. */
 function normalizeProposal(raw) {
@@ -600,6 +605,7 @@ function normalizeProposal(raw) {
     device: String(raw.device ?? '').slice(0, 80),
     note: String(raw.note ?? '').trim().slice(0, 300),
     at: raw.at,
+    scope: raw.scope === 'following' ? 'following' : 'one',
     changes,
     updatedAt: String(raw.updatedAt ?? ''),
     updatedBy: String(raw.updatedBy ?? ''),
@@ -733,14 +739,16 @@ class EventStore {
    * Панель предлагает изменить мероприятие или задание. Повторное предложение с того же устройства
    * к тому же событию заменяет прежнее.
    */
-  async propose(eventId, changes, note = '') {
+  async propose(eventId, changes, note = '', scope = 'one') {
     return this.exclusive(async () => {
       const event = (await this.list()).find((item) => item.id === eventId);
       if (!event) throw new StoreError('not-found', 'Событие не найдено');
-      if (!PROPOSAL_TYPES.has(event.type)) throw new StoreError('invalid', 'Изменения предлагают только для мероприятий и заданий');
+      if (!PROPOSAL_TYPES.has(event.type)) throw new StoreError('invalid', 'Изменения предлагают только для мероприятий, заданий и практики');
+      const following = scope === 'following' && event.type === 'practice' && Boolean(event.seriesId);
+      const fields = following ? SERIES_PROPOSABLE : PROPOSABLE;
       // Оставляем только то, что действительно отличается от записанного.
       const differs = Object.fromEntries(Object.entries(changes ?? {})
-        .filter(([field, value]) => PROPOSABLE.includes(field) && JSON.stringify(value ?? '') !== JSON.stringify(event[field] ?? '')));
+        .filter(([field, value]) => fields.includes(field) && JSON.stringify(value ?? (field === 'roles' ? {} : '')) !== JSON.stringify(event[field] ?? (field === 'roles' ? {} : ''))));
       if (!Object.keys(differs).length) throw new StoreError('unchanged', 'Ничего не изменено');
       const previous = (await this.records()).find((record) => record.kind === 'proposal' && record.eventId === eventId && record.by === this.deviceId);
       const proposal = normalizeProposal({
@@ -752,6 +760,7 @@ class EventStore {
         device: this.deviceName(),
         note,
         at: new Date(this.clock()).toISOString(),
+        scope: following ? 'following' : 'one',
         changes: differs,
         updatedAt: nextStamp(previous?.updatedAt),
         updatedBy: this.deviceId,
@@ -764,7 +773,10 @@ class EventStore {
     });
   }
 
-  /** Преподаватель утверждает предложение (изменения ложатся на текущую версию события) или отклоняет его. */
+  /**
+   * Преподаватель утверждает предложение (изменения ложатся на текущую версию события) или отклоняет его.
+   * Правка практики «на этот и все следующие дни» ложится на каждый день цепочки начиная с этого.
+   */
   async resolveProposal(id, approve) {
     const proposal = (await this.records()).find((record) => record.id === id && record.kind === 'proposal');
     if (!proposal) throw new StoreError('not-found', 'Предложение уже рассмотрено');
@@ -773,6 +785,18 @@ class EventStore {
       const event = (await this.list()).find((item) => item.id === proposal.eventId);
       if (!event) throw new StoreError('not-found', 'Событие удалено');
       saved = await this.save({ ...event, ...proposal.changes }, event.updatedAt);
+      if (proposal.scope === 'following' && event.seriesId) {
+        const rest = (await this.list()).filter((item) => item.seriesId === event.seriesId && item.id !== event.id && item.date > event.date && !item.cancelled);
+        const changes = Object.fromEntries(Object.entries(proposal.changes).filter(([field]) => field !== 'date'));
+        for (const item of rest) {
+          try {
+            await this.save({ ...item, ...changes }, item.updatedAt, { journal: false });
+          } catch (error) {
+            // День, по которому отчёт уже зафиксирован или который правят на другом устройстве, не трогаем.
+            if (!(error instanceof StoreError)) throw error;
+          }
+        }
+      }
     }
     await this.write({ id, deleted: true, updatedAt: nextStamp(proposal.updatedAt), updatedBy: this.deviceId });
     return saved;

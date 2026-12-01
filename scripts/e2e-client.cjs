@@ -27,6 +27,9 @@ const today = (() => {
   for (const name of ['Иванов', 'Петров', 'Сидоров', 'Козлов']) put({ kind: 'student', name, groupId });
   put({ title: 'Пара на панели', type: 'lesson', date: today, start: '00:05', end: '19:55', participants: ['Иванов', 'Петров', 'Сидоров', 'Козлов'], devices: [] });
   put({ title: 'Пара с перекличкой', type: 'lesson', date: today, start: '00:10', end: '01:30', participants: ['Алексеев', 'Борисов', 'Волков'], devices: [] });
+  const practiceSeries = crypto.randomUUID();
+  const tomorrow = new Date(new Date(`${today}T12:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
+  for (const date of [today, tomorrow]) put({ title: 'Практика на панели', type: 'practice', date, start: '23:00', end: '23:50', place: 'НВК', participants: ['Иванов', 'Петров'], devices: [], seriesId: practiceSeries, repeat: { every: 'day', until: tomorrow } });
   put({ title: 'Концерт на панели', type: 'event', date: today, start: '19:00', end: '19:30', participants: ['Сидоров'], devices: [] });
   put({ title: 'Физкультура выездная', type: 'lesson', date: today, start: '04:00', end: '05:00', offsite: true, participants: ['Иванов', 'Петров'], devices: [] });
   const lockedId = put({ title: 'Закрытая пара', type: 'lesson', date: today, start: '06:00', end: '07:00', participants: ['Иванов'], devices: [] });
@@ -154,6 +157,18 @@ const today = (() => {
   assert.equal((await page.evaluate((id) => window.calendar.resolveProposal(id, true), proposals[0].id)).code, 'teacher-only');
   await shot('client-proposal');
   await page.click('#details [aria-label=Закрыть]');
+
+  // Практику студенты тоже меняют только через согласование: на один день или на этот и все следующие.
+  await page.click('.block:has-text("Практика на панели")');
+  await page.click('#details #propose-event');
+  await page.waitForSelector('#form[open] button[type=submit]:has-text("Отправить на утверждение")');
+  await page.fill('#f-place', 'Студия колледжа');
+  await page.click('#form button[type=submit]');
+  await page.click('#form #scope-following');
+  await page.waitForSelector('dialog#form', { state: 'hidden' });
+  const practiceProposal = (await page.evaluate(() => window.calendar.proposals())).value.find((p) => p.title === 'Практика на панели');
+  assert.deepEqual([practiceProposal.scope, practiceProposal.changes], ['following', { place: 'Студия колледжа' }]);
+  assert.ok((await page.evaluate(() => window.calendar.list())).value.filter((e) => e.title === 'Практика на панели').every((e) => e.place === 'НВК'), 'до утверждения не меняется');
 
   // Занятие, которое идёт сейчас, открывается сразу кнопкой «Начать занятие».
   await page.click('.block:has-text("Пара на панели")');
