@@ -5,7 +5,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { LANGUAGES, loadConfig, saveConfig, splitPeers } = require('./config');
-const { EventStore, PET_COATS_IDS, PET_KINDS, petKindLockKey, petKindLocked } = require('./store');
+const { EventStore, PET_COATS_IDS, PET_KINDS, STUDIO_ITEMS, STUDIO_ROLES, cleanLook, petKindLockKey, petKindLocked } = require('./store');
 const { buildMemo, templateFields } = require('./memo');
 const { buildWord } = require('./word');
 const { SyncNode, generateKey } = require('./sync');
@@ -398,6 +398,32 @@ function registerHandlers() {
     return saved;
   }));
   // Имя питомца группы могут менять и студенты на панелях: это единственная правка справочника с панели.
+  // Студия группы. Персонажа студент собирает сам на панели: внешность и роль, больше ничего в записи студента.
+  ipcMain.handle('studio:character', (_e, studentId, look, role) => respond(async () => {
+    const directory = await store.directory();
+    const student = directory.find((ref) => ref.kind === 'student' && ref.id === studentId);
+    if (!student) throw Object.assign(new Error('no student'), { code: 'not-found' });
+    if (!STUDIO_ROLES.includes(role)) throw Object.assign(new Error('bad role'), { code: 'invalid' });
+    const saved = await store.saveRef({ ...student, look: cleanLook(look), studioRole: role }, student.updatedAt);
+    sync?.nudge();
+    return saved;
+  }));
+  // Покупка на гонорар: расширения строго по порядку, без повторов. Хватает ли гонорара, считает окно
+  // студии (по баллам грейда группы); здесь — только то, что можно проверить по самой записи группы.
+  ipcMain.handle('studio:buy', (_e, groupId, itemId) => respond(async () => {
+    const directory = await store.directory();
+    const group = directory.find((ref) => ref.kind === 'group' && ref.id === groupId);
+    if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });
+    const bought = group.studioBought ?? [];
+    if (!STUDIO_ITEMS.includes(itemId) || bought.includes(itemId)) throw Object.assign(new Error('bad item'), { code: 'invalid' });
+    const levels = ['level2', 'level3', 'level4'];
+    const index = levels.indexOf(itemId);
+    if (index > 0 && !bought.includes(levels[index - 1])) throw Object.assign(new Error('order'), { code: 'invalid' });
+    const saved = await store.saveRef({ ...group, studioBought: [...bought, itemId] }, group.updatedAt);
+    sync?.nudge();
+    return saved;
+  }));
+
   ipcMain.handle('pet:name', (_e, groupId, name) => respond(async () => {
     const group = (await store.directory()).find((ref) => ref.kind === 'group' && ref.id === groupId);
     if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });

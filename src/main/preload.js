@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('calendar', {
   namePet: (groupId, name) => ipcRenderer.invoke('pet:name', groupId, name),
   choosePetKind: (groupId, kind) => ipcRenderer.invoke('pet:kind', groupId, kind),
   dressPet: (groupId, changes) => ipcRenderer.invoke('pet:dress', groupId, changes),
+  saveCharacter: (studentId, look, role) => ipcRenderer.invoke('studio:character', studentId, look, role),
+  buyStudio: (groupId, itemId) => ipcRenderer.invoke('studio:buy', groupId, itemId),
   accessState: () => ipcRenderer.invoke('access:get'),
   enableAccess: () => ipcRenderer.invoke('access:enable'),
   disableAccess: () => ipcRenderer.invoke('access:disable'),

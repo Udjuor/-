@@ -6,7 +6,8 @@ import {
 } from './logic.mjs';
 
 import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
-import { PET_COATS, coatOpen, petCoatOf, petChange, petKindLockKey, petKindLocked, petKindOf, petLook, petPrizes, petSprite, petStatus, PET_KINDS, PRIZE_DAYS, PRIZE_HEALTH, prizeIcon, PRIZES } from './pet.mjs';
+import { petChange, petStatus } from './pet.mjs';
+import { LOOK_OPTIONS, LOOK_TABS, STUDIO_ITEMS, STUDIO_ROLES, avatarSvg, buyState, lookLabel, lookOf, personPoint, placeCast, presentToday, reputation, spentOf, studentTasks, studioLevel, studioMembers, studioRoleName, studioRoleOf, studioScene } from './studio.mjs';
 import { LANGUAGES, locale, t, tp, translatePage } from './i18n.mjs';
 
 const POLL_MS = 10_000;
@@ -3155,16 +3156,12 @@ function openReports() {
   dialog.showModal();
 }
 
-/* Питомец группы */
+/* Студия группы */
+// Поле сверху под углом, как в стратегии. Персонажи — студенты группы: внешность и роль собирают сами,
+// работают над реальными задачами (несданными работами), без задачи ждут на скамейке. Атмосфера студии —
+// посещаемость группы (то, что раньше было здоровьем питомца). Гонорар — баллы грейда группы.
 
 const PET_KEY = 'pet-group';
-
-const MOODS = {
-  play: (name) => t('{0} отлично себя чувствует и играет', [name]),
-  fine: (name) => t('{0} здоров и доволен', [name]),
-  sad: (name) => t('{0} грустит: студенты стали опаздывать и пропускать', [name]),
-  sick: (name) => t('{0} болеет. Без посещений ему станет хуже', [name]),
-};
 
 function savedPetGroup() {
   try {
@@ -3180,7 +3177,7 @@ function rememberPetGroup(id) {
   } catch { /* выбор просто не запомнится */ }
 }
 
-/** У подгрупп нет своего питомца: он общий для всей группы. */
+/** У подгрупп нет своей студии: она общая для всей группы. */
 const petGroups = () => refsOf('group').filter((group) => !parentGroup(group, refsOf('group')));
 
 function currentPetGroup() {
@@ -3201,47 +3198,31 @@ function petOf(group) {
   });
 }
 
-const petTitle = (group) => group.petName || t('Безымянный питомец');
-
-let petButtonKey = '';
-
-/** Кнопка внизу экрана. Перерисовывается только при смене настроения, чтобы не сбивать анимацию. */
-function refreshPet() {
-  const button = $('pet-open');
-  const group = currentPetGroup();
-  button.hidden = !group;
-  refreshTicker();
-  if (!group) return;
-  const pet = petOf(group);
-  const key = `${group.id}:${group.petName}:${group.petKind}:${group.petCoat ?? ''}:${pet.mood}:${pet.health}`;
-  if (key !== petButtonKey) {
-    petButtonKey = key;
-    button.setAttribute('aria-label', t('Питомец группы {0}', [group.name]));
-    button.replaceChildren(petSprite(pet.mood, null, group.petKind, coatFor(group, pet)), h('span', {}, group.petName || group.name));
-    if ($('pet').open) drawPet();
-  }
-}
-
-function petStats(pet) {
-  if (pet.mood === 'dead') {
-    return [t('Посещаемость группы довела питомца до смерти. Последняя пара: {0}.', [fmt(pet.diedOn, { day: 'numeric', month: 'long' })])];
-  }
-  if (!pet.last) return [t('Пока нет отмеченных пар. Здоровье зависит от посещаемости группы.')];
-  const { last } = pet;
-  return [
-    t('Учтено пар: {0}', [pet.counted]),
-    t('Последняя: {0}, {1}. Пришли {2} из {3}, опоздали {4}, пропустили {5}.', [last.title, fmt(last.date, { day: 'numeric', month: 'long' }), last.present, last.total, last.late, last.absent]),
-  ];
-}
-
 const shortDay = (iso) => fmt(iso, { day: 'numeric', month: 'long' });
 
-/** График здоровья по парам. Одна линия, подробности при наведении и касании. */
+function atmosphereText(pet) {
+  if (pet.mood === 'dead') return t('Студия замерла: посещаемость группы упала до нуля.');
+  return {
+    play: t('Атмосфера отличная: все на месте, работа кипит.'),
+    fine: t('Атмосфера рабочая.'),
+    sad: t('Атмосфера падает: студенты стали опаздывать и пропускать.'),
+    sick: t('Атмосфера тяжёлая: без посещений студия замрёт.'),
+  }[pet.mood];
+}
+
+/** Остановки студии из-за посещаемости: прежние и нынешняя. */
+function deathsOf(group) {
+  const pet = petOf(group);
+  const current = pet.diedOn ? [{ name: group.petName ?? '', bornOn: pet.bornOn, diedOn: pet.diedOn, pairs: pet.counted }] : [];
+  return [...(group.petDeaths ?? []), ...current];
+}
+
+/** График атмосферы по парам. Одна линия, подробности при наведении и касании. */
 function healthChart(pet) {
   if (!pet.timeline.length) return null;
   const levels = pet.timeline.map((point) => point.health);
-  const summary = h('p', { class: 'help' }, t('Питомец с {0}. Учтено пар: {1}. Здоровье от {2} до {3}', [shortDay(pet.bornOn), pet.counted, Math.min(...levels), Math.max(...levels)]));
-  if (pet.timeline.length < 2) return h('section', { class: 'petsection' }, h('h3', {}, t('Здоровье по парам')), summary);
+  const summary = h('p', { class: 'help' }, t('Студия с {0}. Учтено пар: {1}. Атмосфера от {2} до {3}', [shortDay(pet.bornOn), pet.counted, Math.min(...levels), Math.max(...levels)]));
+  if (pet.timeline.length < 2) return h('section', { class: 'petsection' }, h('h3', {}, t('Атмосфера по парам')), summary);
   const points = pet.timeline.slice(-30);
   const width = 400;
   const height = 130;
@@ -3256,7 +3237,7 @@ function healthChart(pet) {
   };
   const x = (i) => left + (i / (points.length - 1)) * (width - left - 10);
   const y = (health) => top + (1 - health / 100) * plot;
-  const svg = make('svg', { viewBox: `0 0 ${width} ${height}`, class: 'healthchart', role: 'img', 'aria-label': t('Здоровье по парам') });
+  const svg = make('svg', { viewBox: `0 0 ${width} ${height}`, class: 'healthchart', role: 'img', 'aria-label': t('Атмосфера по парам') });
   for (const level of [0, 50, 100]) {
     svg.append(make('line', { x1: left, x2: width - 10, y1: y(level), y2: y(level), class: 'grid' }));
     const label = make('text', { x: left - 6, y: y(level) + 3.5, class: 'axis' });
@@ -3268,7 +3249,7 @@ function healthChart(pet) {
   const marker = make('circle', { class: 'healthdot', cx: x(points.length - 1), cy: y(end.health), r: 4.5 });
   svg.append(marker);
   const caption = h('p', { class: 'help healthcaption' });
-  const describe = (p) => t('{0}, {1}: здоровье {2}', [shortDay(p.date), p.title, p.health]);
+  const describe = (p) => t('{0}, {1}: атмосфера {2}', [shortDay(p.date), p.title, p.health]);
   caption.textContent = describe(end);
   const step = (width - left - 10) / (points.length - 1);
   points.forEach((p, i) => {
@@ -3282,121 +3263,301 @@ function healthChart(pet) {
     target.addEventListener('pointerdown', show);
     svg.append(target);
   });
-  return h('section', { class: 'petsection' }, h('h3', {}, t('Здоровье по парам')), svg, caption, summary);
+  return h('section', { class: 'petsection' }, h('h3', {}, t('Атмосфера по парам')), svg, caption, summary);
 }
 
-/** Записанные смерти и питомец, который умер, но ещё не заменён новым. */
-function deathsOf(group) {
+/** Значок студии на кнопке внизу экрана: камера. */
+function studioIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'studioicon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zm8 3.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z');
+  path.setAttribute('fill', 'currentColor');
+  svg.append(path);
+  return svg;
+}
+
+let petButtonKey = '';
+
+/** Кнопка внизу экрана. Перерисовывается только при смене группы или атмосферы. */
+function refreshPet() {
+  const button = $('studio-open');
+  const group = currentPetGroup();
+  button.hidden = !group;
+  refreshTicker();
+  if (!group) return;
   const pet = petOf(group);
-  const current = pet.diedOn ? [{ name: group.petName ?? '', bornOn: pet.bornOn, diedOn: pet.diedOn, pairs: pet.counted }] : [];
-  return [...(group.petDeaths ?? []), ...current];
+  const key = `${group.id}:${group.name}:${pet.mood}`;
+  if (key !== petButtonKey) {
+    petButtonKey = key;
+    button.setAttribute('aria-label', t('Студия группы {0}', [group.name]));
+    button.dataset.mood = pet.mood;
+    button.replaceChildren(studioIcon(), h('span', {}, t('Студия {0}', [group.name])));
+  }
+  if ($('studio').open && !studioView.dragging) drawStudio();
 }
 
-function petGraves(group) {
-  const deaths = deathsOf(group);
-  if (!deaths.length) return null;
-  return h('section', { class: 'petsection' },
-    h('h3', {}, t('Умерло питомцев: {0}', [deaths.length])),
-    h('ul', { class: 'petdeaths' }, [...deaths].reverse().map((death) => h('li', {},
-      h('strong', {}, death.name || t('Безымянный питомец')),
-      h('span', {}, t('{0} – {1}, пар: {2}', [shortDay(death.bornOn), shortDay(death.diedOn), death.pairs]))))));
+/** Что выбрано в окне студии. Задачу и отдых студент выбирает на этой панели; запись не нужна. */
+const studioView = { groupId: '', sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {}, moved: false, dragging: null };
+
+function studioData(group) {
+  const clock = now();
+  const at = moment();
+  const members = studioMembers(group, refsOf('group'), refsOf('student'));
+  const here = presentToday({ members, events: state.allEvents, attendance: state.attendance, nowISO: clock.iso, nowTime: clock.time });
+  const grades = new Map(currentGrades().map((row) => [nameKey(row.name), row]));
+  const pet = petOf(group);
+  const people = members.map((student) => ({
+    id: student.id,
+    name: student.name,
+    look: lookOf(student),
+    role: studioRoleOf(student),
+    tasks: studentTasks(student.name, state.allEvents, at),
+    grade: grades.get(nameKey(student.name)),
+    here: here.has(nameKey(student.name)),
+  }));
+  // Замершая студия: все ждут на скамейке.
+  const rest = pet.mood === 'dead' ? Object.fromEntries(people.map((person) => [person.name, true])) : studioView.rest;
+  const cast = placeCast({ people: people.filter((person) => person.here), group, choice: studioView.choice, rest });
+  const earned = people.reduce((sum, person) => sum + Math.max(0, person.grade?.points ?? 0), 0);
+  return {
+    people, cast, pet, earned,
+    balance: earned - spentOf(group),
+    rep: reputation({ members, events: state.allEvents, nowISO: clock.iso, moment: at }),
+    level: studioLevel(group),
+  };
 }
 
-function petOverview(groups) {
-  if (groups.length < 2) return null;
-  return h('section', { class: 'petsection' },
-    h('h3', {}, t('Все группы')),
-    h('div', { class: 'tablewrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, [t('Группа'), t('Питомец'), t('Здоровье'), t('Умерло')].map((name) => h('th', { scope: 'col' }, name)))),
-      h('tbody', {}, groups.map((group) => {
-        const pet = petOf(group);
-        return h('tr', {},
-          h('td', {}, group.name),
-          h('td', {}, group.petName || '–'),
-          h('td', {}, pet.mood === 'dead' ? t('Умер') : String(pet.health)),
-          h('td', {}, String(deathsOf(group).length)));
-      })))));
+const STATION_NAMES = {
+  camera: () => t('у камеры'), light: () => t('у света'), pc: () => t('за компьютером'), desk: () => t('за партой'), mirror: () => t('у зеркала'),
+  panel: () => t('у панели'), board: () => t('у доски заказов'), mic: () => t('у микрофона'), cyc: () => t('у циклорамы'), bench: () => t('на скамейке ожидания'),
+};
+const ZONE_NAMES = { cyc: () => t('ЦИКЛОРАМА'), sound: () => t('ЗВУК'), pc: () => t('МОНТАЖНАЯ'), mirror: () => t('ГРИМЁРКА'), desk: () => t('КЛАСС'), bench: () => t('ОЖИДАНИЕ') };
+
+/** Подпись ждущего: в телефоне или спит. */
+const idleText = (person) => (person.idle === 'sleep' ? t('{0} спит', [person.name]) : t('{0} в телефоне', [person.name]));
+
+function placeText(person) {
+  if (!person) return t('сегодня не в студии');
+  if (person.at !== 'bench') return person.note === 'noGear' ? t('за партой: нет оборудования для задачи') : STATION_NAMES[person.at]();
+  if (person.note === 'busy') return t('ждёт: место занято');
+  return person.idle === 'sleep' ? t('ждёт задачу, спит') : t('ждёт задачу, сидит в телефоне');
 }
 
-function drawPet() {
-  const dialog = $('pet');
+const taskMeta = (task) => [t(workKindName(task.kind)), task.late ? t('просрочено: срок был {0}', [momentText(task.due)]) : t('до {0}', [momentText(task.due)]), task.rework ? t('на доработке') : '', task.team ? t('командная') : '', STATION_NAMES[task.station]()].filter(Boolean).join(', ');
+
+/** Видимая часть поля: приближение и сдвиг. */
+function studioViewBox() {
+  const width = 480 / studioView.zoom;
+  const height = 270 / studioView.zoom;
+  const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
+  studioView.cx = clamp(studioView.cx, width / 2, 480 - width / 2);
+  studioView.cy = clamp(studioView.cy, height / 2, 270 - height / 2);
+  return `${(studioView.cx - width / 2).toFixed(1)} ${(studioView.cy - height / 2).toFixed(1)} ${width.toFixed(1)} ${height.toFixed(1)}`;
+}
+
+/** Поле двигается пальцем или мышью. Нажатие после сдвига не выбирает персонажа. */
+function panStudio(svg) {
+  svg.addEventListener('pointerdown', (event) => {
+    studioView.moved = false;
+    studioView.dragging = { x: event.clientX, y: event.clientY, cx: studioView.cx, cy: studioView.cy, width: svg.getBoundingClientRect().width };
+  });
+  svg.addEventListener('pointermove', (event) => {
+    const drag = studioView.dragging;
+    if (!drag) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 6) studioView.moved = true;
+    if (!studioView.moved) return;
+    const scale = 480 / studioView.zoom / drag.width;
+    studioView.cx = drag.cx - dx * scale;
+    studioView.cy = drag.cy - dy * scale;
+    svg.setAttribute('viewBox', studioViewBox());
+  });
+  const stop = () => { studioView.dragging = null; };
+  svg.addEventListener('pointerup', stop);
+  svg.addEventListener('pointerleave', stop);
+  svg.addEventListener('pointercancel', stop);
+}
+
+function pickStudent(name, cast) {
+  if (studioView.moved) return;
+  studioView.sel = studioView.sel === name ? '' : name;
+  const person = cast.find((item) => item.name === name);
+  if (studioView.sel && person) {
+    const point = personPoint(person.slot);
+    studioView.zoom = Math.max(studioView.zoom, 1.7);
+    studioView.cx = point.x;
+    studioView.cy = point.y;
+  }
+  drawStudio();
+}
+
+/** Перенос старых положений персонажей на новую сцену, чтобы переход на новое место был плавным. */
+function carryPositions(oldSvg, newSvg) {
+  if (!oldSvg) return;
+  const before = new Map();
+  for (const node of oldSvg.querySelectorAll('[data-person]')) before.set(`${node.tagName}:${node.dataset.person}`, node.style.transform);
+  const moved = [];
+  for (const node of newSvg.querySelectorAll('[data-person]')) {
+    const old = before.get(`${node.tagName}:${node.dataset.person}`);
+    if (old && old !== node.style.transform) {
+      moved.push([node, node.style.transform]);
+      node.style.transform = old;
+    }
+  }
+  if (!moved.length) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => { for (const [node, value] of moved) node.style.transform = value; }));
+}
+
+function studioCard(person, data, group) {
+  const where = data.cast.find((item) => item.name === person.name);
+  const close = () => { studioView.sel = ''; drawStudio(); };
+  return h('div', { class: 'studiocard', role: 'region', 'aria-label': person.name },
+    h('div', { class: 'cardhead' },
+      h('div', {},
+        h('strong', {}, person.name),
+        h('span', { class: 'help' }, `${t(studioRoleName(person.role))}, ${placeText(where)}`)),
+      h('button', { type: 'button', class: 'closebutton', 'aria-label': t('Закрыть'), onclick: close }, '×')),
+    h('strong', {}, t('Текущие задачи')),
+    person.tasks.length
+      ? person.tasks.map((task) => h('button', {
+        type: 'button',
+        class: `studiotask${task.late ? ' late' : ''}`,
+        'aria-pressed': String(where?.task?.id === task.id),
+        disabled: !where || data.pet.mood === 'dead',
+        onclick: () => {
+          studioView.choice[person.name] = task.id;
+          delete studioView.rest[person.name];
+          drawStudio();
+        },
+      }, h('span', {}, task.title === task.event ? task.title : t('{0} — {1}', [task.title, task.event])), h('small', {}, taskMeta(task))))
+      : h('p', { class: 'help' }, t('Задач нет. Персонаж ждёт на скамейке: сидит в телефоне или спит. Задачи появятся, когда преподаватель выдаст работу.')),
+    h('div', { class: 'studiotools' },
+      where && where.at !== 'bench' && h('button', {
+        type: 'button',
+        onclick: () => {
+          studioView.rest[person.name] = true;
+          drawStudio();
+        },
+      }, t('Отдохнуть')),
+      h('button', { type: 'button', id: 'studio-look', onclick: () => openAvatar(person.id) }, t('Внешность'))));
+}
+
+function studioShop(group, data) {
+  return h('section', { class: 'studioshop' },
+    h('h3', {}, t('Оборудование')),
+    h('ul', { class: 'studiolist' }, STUDIO_ITEMS.map((item) => {
+      const stateNow = buyState(item, group, data.balance);
+      return h('li', { 'data-item': item.id },
+        h('div', {}, h('strong', {}, t(item.name)), h('small', {}, stateNow === 'locked' ? t('откроется на уровне {0}', [item.level]) : t(item.note))),
+        stateNow === 'owned'
+          ? h('span', { class: 'have' }, t('есть'))
+          : h('button', {
+            type: 'button',
+            class: 'price',
+            disabled: stateNow !== 'ok',
+            title: stateNow === 'poor' ? t('Не хватает гонорара') : '',
+            onclick: async () => {
+              const result = await api.buyStudio(group.id, item.id);
+              if (!result.ok) {
+                toast(t('Не удалось купить. Попробуйте ещё раз.'));
+                return;
+              }
+              toast(t('Куплено: {0}', [t(item.name)]));
+              await loadDirectory();
+              drawStudio();
+            },
+          }, String(item.price)));
+    })),
+    h('p', { class: 'help' }, t('Гонорар — сумма баллов грейда студентов группы: пары, сданные в срок работы, мероприятия. Покупки вычитаются из него.')));
+}
+
+/** Доска заказов: задачи всех студентов группы, общие работы — одной строкой. */
+function studioOrders(data) {
+  const orders = new Map();
+  for (const person of data.people) {
+    for (const task of person.tasks) {
+      if (!orders.has(task.id)) orders.set(task.id, { ...task, who: [] });
+      orders.get(task.id).who.push(person.name);
+    }
+  }
+  const list = [...orders.values()].sort((a, b) => a.due.localeCompare(b.due)).slice(0, 12);
+  return h('section', {},
+    h('h3', {}, t('Доска заказов: {0}', [orders.size])),
+    list.length
+      ? h('ul', { class: 'studiolist' }, list.map((order) => h('li', { class: order.late ? 'late' : '' },
+        h('div', {},
+          h('strong', {}, order.title === order.event ? order.title : t('{0} — {1}', [order.title, order.event])),
+          h('small', {}, `${order.who.join(', ')}; ${order.late ? t('просрочено') : t('до {0}', [momentText(order.due)])}`)))))
+      : h('p', { class: 'help' }, t('Заказов нет: все работы сданы. Новые появятся с заданиями и мероприятиями.')));
+}
+
+function drawStudio() {
+  const dialog = $('studio');
   const groups = petGroups();
   const group = currentPetGroup();
   if (!group) {
     dialog.close();
     return;
   }
-  const pet = petOf(group);
-  const prizes = petPrizes(pet);
-  const look = petLook(group.petLook, prizes);
-  const failure = h('p', { class: 'error' });
-
-  const saveGroup = async (changes) => {
-    const result = await api.saveRefs([{ ref: { ...group, ...changes }, base: group.updatedAt }]);
-    if (!result.ok) {
-      failure.textContent = t('Не удалось сохранить. Попробуйте ещё раз.');
-      return;
-    }
-    await loadDirectory();
-    petButtonKey = '';
-    refreshPet();
-    drawPet();
-  };
-
-  // Наряд и окрас меняют и студенты на панели, и преподаватель.
-  const dress = async (changes) => {
-    const result = await api.dressPet(group.id, changes);
-    if (!result.ok) {
-      failure.textContent = t('Не удалось сохранить. Попробуйте ещё раз.');
-      return;
-    }
-    await loadDirectory();
-    petButtonKey = '';
-    refreshPet();
-    drawPet();
-  };
-
-  const name = h('input', { id: 'pet-name', value: group.petName ?? '', maxlength: 24, placeholder: t('Придумайте имя'), autocomplete: 'off', 'aria-label': t('Имя питомца') });
-  const saveName = async () => {
-    const result = await api.namePet(group.id, name.value);
-    if (!result.ok) {
-      failure.textContent = t('Не удалось сохранить. Попробуйте ещё раз.');
-      return;
-    }
-    await loadDirectory();
-    petButtonKey = '';
-    refreshPet();
-    drawPet();
-  };
-  name.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      saveName();
-    }
+  if (studioView.groupId !== group.id) Object.assign(studioView, { groupId: group.id, sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {} });
+  const data = studioData(group);
+  const oldSvg = dialog.querySelector('.stscene');
+  const svg = studioScene({
+    group,
+    cast: data.cast,
+    selected: studioView.sel,
+    onPick: (name) => pickStudent(name, data.cast),
+    labels: { idle: idleText, zone: (id) => ZONE_NAMES[id](), person: (person) => `${person.name}, ${placeText(person)}` },
   });
-
-  const stage = h('button', {
-    type: 'button',
-    class: 'petstage',
-    'aria-label': pet.mood === 'dead' ? t('Надгробие') : t('Погладить питомца'),
-    onclick: () => {
-      if (pet.mood === 'dead') return;
-      const heart = h('span', { class: 'petheart', 'aria-hidden': 'true' }, '♥');
-      stage.append(heart);
-      setTimeout(() => heart.remove(), 900);
-    },
-  }, petSprite(pet.mood, look, group.petKind, coatFor(group, pet, prizes)));
-
-  const meter = h('div', { class: 'petmeter' }, h('i'));
-  meter.firstChild.style.width = `${pet.health}%`;
-  meter.firstChild.className = `level-${pet.mood}`;
-
-  const titleLine = pet.mood === 'dead'
-    ? t('{0}: питомец умер', [petTitle(group)])
-    : MOODS[pet.mood](petTitle(group));
-
+  svg.setAttribute('aria-label', t('Студия группы {0}: поле можно двигать и приближать, нажмите на персонажа, чтобы увидеть его задачи', [group.name]));
+  svg.setAttribute('viewBox', studioViewBox());
+  panStudio(svg);
+  carryPositions(oldSvg, svg);
+  const zoom = (factor) => () => {
+    studioView.zoom = Math.min(Math.max(studioView.zoom * factor, 1), 3);
+    svg.setAttribute('viewBox', studioViewBox());
+  };
+  const selected = data.people.find((person) => person.name === studioView.sel);
+  const stage = h('div', { class: 'studiostage' },
+    svg,
+    h('div', { class: 'studiozoom' },
+      h('button', { type: 'button', 'aria-label': t('Приблизить'), onclick: zoom(1.4) }, '+'),
+      h('button', { type: 'button', 'aria-label': t('Отдалить'), onclick: zoom(1 / 1.4) }, '−'),
+      h('button', {
+        type: 'button',
+        'aria-label': t('Вся студия'),
+        onclick: () => {
+          Object.assign(studioView, { zoom: 1, cx: 240, cy: 135 });
+          svg.setAttribute('viewBox', studioViewBox());
+        },
+      }, '⤢')),
+    selected
+      ? studioCard(selected, data, group)
+      : h('p', { class: 'studiohint' }, t('Нажмите на своего персонажа: увидите его задачи и отправите работать. Поле двигается пальцем.')));
+  const team = h('section', {},
+    h('h3', {}, t('Команда: в студии {0} из {1}', [data.cast.length, data.people.length])),
+    h('div', { class: 'studioteam' }, data.people.map((person) => {
+      const where = data.cast.find((item) => item.name === person.name);
+      return h('button', {
+        type: 'button',
+        class: where ? '' : 'away',
+        'data-student': person.name,
+        'aria-pressed': String(person.name === studioView.sel),
+        onclick: () => pickStudent(person.name, data.cast),
+      }, avatarSvg(person.look, person.role),
+      h('span', {}, h('strong', {}, person.name), h('small', {}, where?.task ? where.task.title : placeText(where))));
+    })));
+  const top = dialog.querySelector('.sheetbody')?.scrollTop ?? 0;
   dialog.replaceChildren(
-    h('div', { class: 'sheethead' }, h('h2', {}, t('Питомец группы')), closeButton(dialog)),
+    h('div', { class: 'sheethead' },
+      h('h2', {}, t('Студия группы {0}', [group.name])),
+      h('button', { type: 'button', class: 'primary', id: 'avatar-open', onclick: () => openAvatar('') }, t('Мой персонаж')),
+      closeButton(dialog)),
     h('div', { class: 'sheetbody' },
       groups.length > 1 && h('div', { class: 'targets petgroups', role: 'group', 'aria-label': t('Группа') }, groups.map((item) => h('button', {
         type: 'button',
@@ -3405,158 +3566,151 @@ function drawPet() {
           rememberPetGroup(item.id);
           petButtonKey = '';
           refreshPet();
-          drawPet();
+          drawStudio();
         },
       }, item.name))),
-      stage,
-      h('p', { class: 'petmood' }, titleLine),
-      pet.mood !== 'dead' && h('div', { class: 'petlevel' }, meter, h('span', {}, t('Здоровье {0} из 100', [pet.health]))),
-      petStats(pet).map((line) => h('p', { class: 'help' }, line)),
-      (pet.mood === 'dead'
-        ? canManage() && h('button', {
-          type: 'button',
-          class: 'primary petnew',
-          onclick: () => {
-            const clock = now();
-            saveGroup({ petName: '', petSince: `${clock.iso}T${clock.time}`, petDeaths: deathsOf(group) });
-          },
-        }, t('Завести нового питомца'))
-        : h('div', { class: 'field petname' },
-          h('div', { class: 'adder' }, name, h('button', { type: 'button', onclick: saveName }, t('Назвать'))))),
-      failure,
-      pet.mood !== 'dead' && kindSection(group, saveGroup, failure),
-      pet.mood !== 'dead' && prizeSection(pet, prizes, look, (next) => dress({ look: next })),
-      pet.mood !== 'dead' && coatSection(group, pet, prizes, dress),
-      healthChart(pet),
-      petGraves(group),
-      petOverview(groups),
-      h('p', { class: 'help' }, t('Питомец живёт посещаемостью группы: пропуски без причины и опоздания вредят ему, хорошая посещаемость лечит. Уважительные причины не вредят.'))),
+      h('div', { class: 'studiobody' },
+        h('div', { class: 'studiomain' }, stage, team),
+        h('div', { class: 'studioside' },
+          h('div', { class: 'studiostats' },
+            h('div', { id: 'studio-money' }, h('span', {}, t('Гонорар')), h('strong', { class: 'money' }, String(data.balance)), h('small', {}, t('уровень {0} из 4', [data.level]))),
+            h('div', {}, h('span', {}, t('Репутация')), h('strong', {}, data.rep === null ? '—' : `${String(data.rep).replace('.', ',')} ★`), h('small', {}, t('работы в срок'))),
+            h('div', { id: 'studio-mood' }, h('span', {}, t('Атмосфера')), h('strong', {}, data.pet.mood === 'dead' ? '0' : String(data.pet.health)), h('small', {}, t('посещаемость')))),
+          h('p', { class: 'help petmood' }, atmosphereText(data.pet)),
+          data.pet.mood === 'dead' && canManage() && h('button', {
+            type: 'button',
+            class: 'primary petnew',
+            onclick: async () => {
+              const clock = now();
+              const result = await api.saveRefs([{ ref: { ...group, petName: '', petSince: `${clock.iso}T${clock.time}`, petDeaths: deathsOf(group) }, base: group.updatedAt }]);
+              if (!result.ok) {
+                toast(t('Не удалось сохранить. Попробуйте ещё раз.'));
+                return;
+              }
+              await loadDirectory();
+              drawStudio();
+            },
+          }, t('Запустить студию заново')),
+          studioOrders(data),
+          studioShop(group, data),
+          healthChart(data.pet),
+          h('p', { class: 'help' }, t('Атмосфера держится на посещаемости: пропуски без причины и опоздания её портят, хорошая посещаемость поднимает. Уважительные причины не вредят.'))))),
   );
+  const body = dialog.querySelector('.sheetbody');
+  if (body) body.scrollTop = top;
 }
 
-/**
- * Вид питомца. Преподаватель выбирает в любой момент. Студент на панели выбирает один раз:
- * после выбора вид не меняется до смерти питомца (или заведения нового).
- */
-function kindSection(group, saveGroup, failure) {
-  const teacher = canManage();
-  const locked = !teacher && petKindLocked(group);
-  const current = petKindOf(group.petKind);
-  let picked = current;
-  const buttons = PET_KINDS.map((kind) => h('button', {
-    type: 'button',
-    class: 'petkind',
-    'data-kind': kind.id,
-    disabled: locked,
-    'aria-pressed': String(kind.id === current),
-    onclick: () => {
-      if (teacher) {
-        if (kind.id !== current) saveGroup({ petKind: kind.id, petKindFor: petKindLockKey(group) });
-        return;
-      }
-      picked = kind.id;
-      paint();
-    },
-  }, petSprite('fine', null, kind.id), h('span', {}, t(kind.name))));
-  const confirm = h('button', {
-    type: 'button',
-    class: 'primary petchoose',
-    hidden: teacher || locked,
-    onclick: async () => {
-      const result = await api.choosePetKind(group.id, picked);
-      if (!result.ok) {
-        failure.textContent = result.code === 'locked' ? t('Вид уже выбран для этого питомца.') : t('Не удалось сохранить. Попробуйте ещё раз.');
-        return;
-      }
-      await loadDirectory();
-      petButtonKey = '';
-      refreshPet();
-      drawPet();
-    },
-  }, t('Выбрать этот вид'));
-  const hint = h('p', { class: 'help' }, teacher
-    ? t('Студент на панели выбирает вид один раз. Ваш выбор тоже закрывает его до смерти питомца.')
-    : locked
-      ? t('Вид выбран. Поменять его можно только после смерти питомца.')
-      : t('Выбрать вид можно один раз. До смерти питомца он не поменяется.'));
-  const paint = () => {
-    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.kind === picked));
+/* Конструктор персонажа */
+
+const avatarState = { studentId: '', look: null, role: '', tab: 'face' };
+
+function avatarMembers() {
+  const group = currentPetGroup();
+  return group ? studioMembers(group, refsOf('group'), refsOf('student')) : [];
+}
+
+function openAvatar(studentId) {
+  const members = avatarMembers();
+  const student = members.find((item) => item.id === studentId) ?? members[0];
+  if (!student) return;
+  Object.assign(avatarState, { studentId: student.id, look: lookOf(student), role: studioRoleOf(student), tab: avatarState.tab || 'face' });
+  drawAvatar();
+  if (!$('avatar').open) $('avatar').showModal();
+}
+
+function drawAvatar() {
+  const dialog = $('avatar');
+  const members = avatarMembers();
+  const student = members.find((item) => item.id === avatarState.studentId);
+  if (!student) {
+    dialog.close();
+    return;
+  }
+  const look = avatarState.look;
+  const set = (patch) => {
+    Object.assign(avatarState, patch);
+    drawAvatar();
   };
-  return h('section', { class: 'petsection' },
-    h('h3', {}, t('Вид питомца')),
-    h('div', { class: 'petkinds', role: 'group', 'aria-label': t('Вид питомца') }, buttons),
-    hint,
-    confirm);
-}
-
-/** Призы питомца: полученные, следующий и наряд. Наряд выбирают студенты на панели. */
-function prizeSection(pet, prizes, look, saveLook) {
-  const owned = new Map(prizes.earned.map((prize) => [prize.id, prize]));
-  const progress = prizes.next
-    ? t('До приза «{0}»: {1} из {2} дней подряд со здоровьем от {3}.', [t(prizes.next.name), prizes.streak, PRIZE_DAYS, PRIZE_HEALTH])
-    : t('Все призы получены. Каждые {0} дня подряд со здоровьем от {1} приносят звезду.', [PRIZE_DAYS, PRIZE_HEALTH]);
-  const tiles = h('ul', { class: 'prizes' }, PRIZES.map((prize) => {
-    const got = owned.get(prize.id);
-    return h('li', { class: `prize${got ? '' : ' locked'}`, 'data-prize': prize.id },
-      prizeIcon(prize.id),
-      h('strong', {}, t(prize.name)),
-      h('span', { class: 'help' }, got ? t('получен {0}', [shortDay(got.date)]) : t('ещё не получен')));
-  }));
-  const slot = (name, label, kind) => {
-    const options = prizes.earned.filter((prize) => prize.slot === kind);
-    if (!options.length) return null;
-    return h('div', { class: 'prizeslot' },
-      h('span', { class: 'help' }, label),
-      h('div', { class: 'targets', role: 'group', 'aria-label': label },
-        [{ id: '' }, ...options].map((prize) => h('button', {
-          type: 'button',
-          'aria-pressed': String(look[name] === prize.id),
-          onclick: () => {
-            const next = { ...look, [name]: prize.id };
-            // Один предмет не может стоять сразу с двух сторон.
-            if (kind === 'side' && prize.id) for (const other of ['left', 'right']) if (other !== name && next[other] === prize.id) next[other] = '';
-            saveLook(next);
-          },
-        }, prize.id ? t(prize.name) : t('Ничего')))));
-  };
-  return h('section', { class: 'petsection' },
-    h('h3', {}, prizes.stars ? t('Призы и звёзды: ★ × {0}', [prizes.stars]) : t('Призы')),
-    h('p', { class: 'help' }, progress),
-    tiles,
-    prizes.earned.length > 0 && h('h4', {}, t('Наряд')),
-    prizes.earned.length > 0 && h('div', { class: 'prizelook' },
-      slot('head', t('На голове'), 'head'),
-      slot('left', t('Слева'), 'side'),
-      slot('right', t('Справа'), 'side')));
-}
-
-/** Окрас, который сейчас виден: закрытый призами окрас не показывается, пока его не откроют снова. */
-function coatFor(group, pet, prizes = petPrizes(pet)) {
-  const coat = petCoatOf(group.petCoat);
-  return coat && coatOpen(coat, prizes) ? coat : '';
-}
-
-/** Окрас питомца: три сразу, остальные открываются призами. */
-function coatSection(group, pet, prizes, dress) {
-  const current = coatFor(group, pet, prizes);
-  const owned = prizes.earned.length + prizes.stars;
-  return h('section', { class: 'petsection' },
-    h('h3', {}, t('Окрас')),
-    h('div', { class: 'petkinds petcoats', role: 'group', 'aria-label': t('Окрас') }, PET_COATS.map((coat) => {
-      const open = coatOpen(coat.id, prizes);
-      return h('button', {
+  const tabs = [...LOOK_TABS.map(([id, name]) => [id, t(name)]), ['role', t('Роль')]];
+  const fields = avatarState.tab === 'role'
+    ? h('fieldset', { class: 'avatarfield' },
+      h('legend', {}, t('Роль в студии')),
+      h('div', { class: 'options' }, STUDIO_ROLES.map(([id, name, tool]) => h('button', {
         type: 'button',
-        class: 'petcoat',
-        'data-coat': coat.id || 'native',
-        disabled: !open,
-        'aria-pressed': String(coat.id === current),
-        title: open ? t(coat.name) : t('Откроется с {0}-м призом', [coat.need]),
-        onclick: () => coat.id !== current && dress({ coat: coat.id }),
-      }, petSprite('fine', null, group.petKind, coat.id),
-      h('span', {}, t(coat.name)),
-      !open && h('small', {}, t('призов: {0} из {1}', [owned, coat.need])));
-    })),
-    h('p', { class: 'help' }, t('Окрас и наряд выбирают сами студенты, менять можно сколько угодно. Новые окрасы открываются призами за хорошую посещаемость.')));
+        class: 'choice',
+        'data-role': id,
+        'aria-pressed': String(avatarState.role === id),
+        onclick: () => set({ role: id }),
+      }, t(name), h('small', {}, t(tool))))))
+    : LOOK_TABS.find(([id]) => id === avatarState.tab)[2].map(([field, label]) => h('fieldset', { class: 'avatarfield' },
+      h('legend', {}, t(label)),
+      h('div', { class: 'options' }, LOOK_OPTIONS[field].map((value) => {
+        const color = value.startsWith('#');
+        const button = h('button', {
+          type: 'button',
+          class: color ? 'swatch' : 'choice',
+          'data-field': field,
+          'data-value': value,
+          'aria-pressed': String(look[field] === value),
+          'aria-label': t(lookLabel(field, value)),
+          title: t(lookLabel(field, value)),
+          onclick: () => set({ look: { ...look, [field]: value } }),
+        }, color ? '' : t(lookLabel(field, value)));
+        if (color) button.style.setProperty('--swatch', value);
+        return button;
+      }))));
+  const failure = h('p', { class: 'message error', role: 'alert' });
+  dialog.replaceChildren(
+    h('div', { class: 'sheethead' }, h('h2', {}, t('Мой персонаж')), closeButton(dialog)),
+    h('div', { class: 'sheetbody' },
+      h('label', { class: 'field' }, h('span', { class: 'label' }, t('Кто вы')),
+        h('select', {
+          id: 'avatar-who',
+          onchange: (event) => {
+            const next = members.find((item) => item.id === event.target.value);
+            if (next) set({ studentId: next.id, look: lookOf(next), role: studioRoleOf(next) });
+          },
+        }, members.map((item) => h('option', { value: item.id, selected: item.id === student.id }, item.name)))),
+      h('div', { class: 'avatarbody' },
+        h('div', { class: 'avatarpreview' },
+          avatarSvg(look, avatarState.role),
+          h('strong', {}, student.name),
+          h('small', {}, t(studioRoleName(avatarState.role)))),
+        h('div', {},
+          h('div', { class: 'avatartabs', role: 'tablist' }, tabs.map(([id, name]) => h('button', {
+            type: 'button',
+            role: 'tab',
+            'data-tab': id,
+            'aria-selected': String(avatarState.tab === id),
+            onclick: () => set({ tab: id }),
+          }, name))),
+          fields,
+          h('p', { class: 'help' }, t('Персонажа собирает сам студент. В студии он появляется, когда студент отмечен на парах, и работает над своими задачами.')))),
+      failure),
+    h('div', { class: 'sheetfoot' },
+      h('button', {
+        type: 'button',
+        id: 'avatar-random',
+        onclick: () => set({ look: Object.fromEntries(Object.entries(LOOK_OPTIONS).map(([field, options]) => [field, options[Math.floor(Math.random() * options.length)]])) }),
+      }, t('Случайно')),
+      h('div', { class: 'spacer' }),
+      h('button', {
+        type: 'button',
+        class: 'primary',
+        id: 'avatar-save',
+        onclick: async () => {
+          const result = await api.saveCharacter(student.id, avatarState.look, avatarState.role);
+          if (!result.ok) {
+            failure.textContent = t('Не удалось сохранить. Попробуйте ещё раз.');
+            return;
+          }
+          toast(t('Персонаж сохранён'));
+          await loadDirectory();
+          dialog.close();
+          if ($('studio').open) drawStudio();
+        },
+      }, t('Сохранить'))),
+  );
 }
 
 /* Бегущая строка */
@@ -3767,14 +3921,13 @@ function birthdayItems() {
 function petItems() {
   const clock = now();
   return petGroups().flatMap((group) => {
-    // Только критическое: питомец болен, пока болеет, или недавно умер.
+    // Только критическое: атмосфера тяжёлая, пока держится, или студия только что замерла.
     const pet = petOf(group);
     const change = petChange(pet, clock.iso);
     const critical = pet.mood === 'sick' || (pet.mood === 'dead' && change?.to === 'dead');
     if (!critical) return [];
-    const name = petTitle(group);
-    const text = pet.mood === 'dead' ? t('{0}: питомец умер', [name]) : MOODS.sick(name);
-    return [{ id: `pet-${group.id}`, color: 'red', name: t('Группа {0}: {1}', [group.name, text]) }];
+    const text = pet.mood === 'dead' ? t('Группа {0}: студия замерла — посещаемость упала до нуля', [group.name]) : t('Группа {0}: в студии тяжёлая атмосфера — студенты пропускают и опаздывают', [group.name]);
+    return [{ id: `pet-${group.id}`, color: 'red', name: text }];
   });
 }
 
@@ -6555,9 +6708,9 @@ function wire() {
   $('theme').addEventListener('click', () => {
     api.setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark');
   });
-  $('pet-open').addEventListener('click', () => {
-    drawPet();
-    $('pet').showModal();
+  $('studio-open').addEventListener('click', () => {
+    drawStudio();
+    $('studio').showModal();
   });
   // Пункт меню «Разделы» открывает своё окно, а само меню закрывается.
   $('sections').addEventListener('click', (event) => {

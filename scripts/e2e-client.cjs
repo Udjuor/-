@@ -103,42 +103,29 @@ const today = (() => {
   await refused((id) => window.calendar.approveEvent(id, null), studentEvent.id);
   await refused((id) => window.calendar.declineEvent(id, null), studentEvent.id);
 
-  // Имя питомца студенты меняют и с панели, а остальное в группе панель не трогает.
-  await page.waitForSelector('#pet-open:not([hidden])');
-  await page.click('#pet-open');
-  await page.waitForSelector('#pet[open]');
-  await page.fill('#pet-name', 'Бублик');
-  await page.click('#pet >> text=Назвать');
-  await page.waitForSelector('#pet-open:has-text("Бублик")');
-  const petGroup = (await page.evaluate(() => window.calendar.directory())).value.find((ref) => ref.kind === 'group');
-  assert.equal(petGroup.petName, 'Бублик');
-  assert.equal(petGroup.name, 'ИС-21');
-  await shot('client-pet');
-  // Вид питомца студент выбирает один раз: после выбора кнопки закрыты, второй выбор отклоняется.
-  await page.click('#pet .petkind[data-kind="owl"]');
-  await page.click('#pet .petchoose');
-  await page.waitForSelector('#pet .petkind[data-kind="owl"][aria-pressed=true]');
-  await page.waitForSelector('#pet .petkind:disabled');
-  assert.equal(await page.locator('#pet .petchoose').isVisible(), false, 'подтверждение скрыто после выбора');
-  const chosen = (await page.evaluate(() => window.calendar.directory())).value.find((ref) => ref.kind === 'group');
-  assert.equal(chosen.petKind, 'owl');
-  assert.equal((await page.evaluate((id) => window.calendar.choosePetKind(id, 'hare'), chosen.id)).code, 'locked', 'второй выбор отклонён в основном процессе');
-  await shot('client-pet-kind');
-  // Окрас и наряд студенты меняют сами, сколько угодно; часть окрасов открывается призами.
-  assert.equal(await page.locator('#pet .petcoats [data-coat=gold]').isDisabled(), true, 'золотой — со 2-го приза');
-  await page.click('#pet .petcoats [data-coat=snow]');
-  await page.waitForSelector('#pet .petcoats [data-coat=snow][aria-pressed=true]');
-  await page.click('#pet .petcoats [data-coat=cocoa]');
-  await page.waitForSelector('#pet .petcoats [data-coat=cocoa][aria-pressed=true]');
-  const dressed = (await page.evaluate(() => window.calendar.directory())).value.find((ref) => ref.kind === 'group');
-  assert.equal(dressed.petCoat, 'cocoa');
-  assert.equal(dressed.petKind, 'owl', 'вид не тронут');
-  assert.equal((await page.evaluate((id) => window.calendar.dressPet(id, { look: { head: 'crown', left: '', right: '' } }), dressed.id)).ok, true, 'наряд с панели принимается');
-  assert.equal((await page.evaluate((id) => window.calendar.dressPet(id, { coat: 'pink' }), dressed.id)).code, 'invalid');
-  await page.waitForSelector('#pet-open svg.kind-owl');
-  await page.locator('#pet .petcoats').scrollIntoViewIfNeeded();
-  await shot('client-pet-coat');
-  await page.click('#pet [aria-label=Закрыть]');
+  // Студия группы на панели: студент собирает своего персонажа; покупки — только по порядку.
+  await page.waitForSelector('#studio-open:not([hidden])');
+  await page.click('#studio-open');
+  await page.waitForSelector('#studio[open] .stscene');
+  assert.equal(await page.locator('#studio .studioteam button').count(), 4, 'вся группа в ленте команды');
+  await shot('client-studio');
+  await page.click('#avatar-open');
+  await page.waitForSelector('#avatar[open]');
+  await page.selectOption('#avatar-who', { label: 'Петров' });
+  await page.click('#avatar [data-field="skin"][data-value="#c8956d"]');
+  await page.click('#avatar [data-tab="extra"]');
+  await page.click('#avatar [data-field="acc"][data-value="ushanka"]');
+  await page.click('#avatar [data-tab="role"]');
+  await page.click('#avatar [data-role="photo"]');
+  await shot('client-avatar');
+  await page.click('#avatar-save');
+  await page.waitForSelector('#avatar', { state: 'hidden' });
+  const petrov = (await page.evaluate(() => window.calendar.directory())).value.find((ref) => ref.kind === 'student' && ref.name === 'Петров');
+  assert.deepEqual([petrov.look.skin, petrov.look.acc, petrov.studioRole], ['#c8956d', 'ushanka', 'photo']);
+  assert.equal(petrov.groupId, groupId, 'остальное в записи студента не тронуто');
+  assert.equal((await page.evaluate((id) => window.calendar.saveCharacter(id, {}, 'pilot'), petrov.id)).code, 'invalid', 'чужая роль отклонена');
+  assert.equal((await page.evaluate((id) => window.calendar.buyStudio(id, 'level3'), groupId)).code, 'invalid', 'павильон только после студии');
+  await page.click('#studio [aria-label=Закрыть]');
 
   // На мероприятии только «был» или «не был».
   await page.click('.block:has-text("Концерт на панели")');

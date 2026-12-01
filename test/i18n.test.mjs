@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { LANGUAGES, language, locale, setLanguage, t, tp } from '../src/renderer/i18n.mjs';
 import { PET_COATS, PRIZES } from '../src/renderer/pet.mjs';
+import { LOOK_LABELS, LOOK_TABS, STUDIO_ITEMS, STUDIO_ROLES } from '../src/renderer/studio.mjs';
 import { ABSENCE_REASONS, EVENT_TYPES, WORK_KINDS, WORK_SPEEDS, JOURNAL_ACTIONS, CANCEL_REASONS, JOURNAL_FIELD_LABELS, OWN_CAMERA, statusName } from '../src/renderer/logic.mjs';
 
 const read = (file) => fs.readFileSync(new URL(`../src/renderer/${file}`, import.meta.url), 'utf8');
@@ -18,6 +19,10 @@ const usedKeys = () => {
   for (const [, label] of [...EVENT_TYPES, ...ABSENCE_REASONS, ...WORK_KINDS, ...WORK_SPEEDS]) keys.add(label);
   for (const status of ['present', 'late', 'sick', 'order', 'excused', 'absent', 'pending']) keys.add(statusName(status));
   keys.add(OWN_CAMERA);
+  for (const [, , label] of LOOK_LABELS) keys.add(label);
+  for (const [, name, fields] of LOOK_TABS) { keys.add(name); for (const [, label] of fields) keys.add(label); }
+  for (const [, name, tool] of STUDIO_ROLES) { keys.add(name); keys.add(tool); }
+  for (const item of STUDIO_ITEMS) { keys.add(item.name); keys.add(item.note); }
   for (const prize of PRIZES) keys.add(prize.name);
   for (const coat of PET_COATS) keys.add(coat.name);
   for (const label of [...Object.values(JOURNAL_FIELD_LABELS), ...Object.values(JOURNAL_ACTIONS), ...CANCEL_REASONS]) keys.add(label);

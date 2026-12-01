@@ -203,6 +203,22 @@ const FLAG_COLORS = ['yellow', 'red', 'blue', 'green'];
 const ACCESS_POLICY_ID = '5c1a7e00-0000-4000-8000-0000000000ac';
 /** Окрасы питомца, как PET_COATS в pet.mjs. */
 const PET_COATS_IDS = ['snow', 'cocoa', 'gold', 'sky', 'mint', 'night'];
+// Студия группы: варианты внешности персонажа, роли и оборудование — как в src/renderer/studio.mjs.
+const LOOK_OPTIONS = {
+  skin: ['#f5d3b3', '#f0c8a0', '#e8b98f', '#d9a27a', '#c8956d'],
+  hair: ['short', 'spiky', 'bob', 'long', 'tail', 'bun'],
+  hairColor: ['#0f0b08', '#1b1410', '#5a3a22', '#8b4a2b', '#c9a36b', '#6e7681', '#b37bff'],
+  eyes: ['#3b2414', '#0f0b08', '#4a6a8a', '#3a7a4a'],
+  top: ['tee', 'hood', 'shirt', 'sweater'],
+  topColor: ['#a371f7', '#388bfd', '#3fb950', '#e3b341', '#f778ba', '#f0883e', '#30363d', '#e6edf3'],
+  bottom: ['pants', 'skirt'],
+  bottomColor: ['#30363d', '#1f3b63', '#5c4630', '#6e2b4a'],
+  shoes: ['#f0f6fc', '#1b1f24', '#da3633'],
+  acc: ['none', 'glasses', 'cap', 'phones', 'ushanka', 'scarf', 'badge'],
+};
+const STUDIO_ROLES = ['photo', 'operator', 'light', 'sound', 'edit', 'smm', 'director', 'producer', 'mua'];
+const STUDIO_ITEMS = ['level2', 'level3', 'level4', 'softbox', 'camera', 'pc', 'mirror', 'sound', 'spot', 'slider', 'lounge', 'neon', 'plant'];
+const cleanLook = (raw) => Object.fromEntries(Object.entries(LOOK_OPTIONS).filter(([field, options]) => options.includes(raw?.[field])).map(([field]) => [field, raw[field]]));
 const REF_KINDS = new Set(['group', 'student', 'equipment', 'teacher', 'role', 'notice', 'achievement', 'bonus', 'pastwork', 'flagname', 'unit', 'access']);
 const PAST_WORK_TYPES = ['task', 'practice', 'event'];
 const NOTICE_COLORS = new Set(['blue', 'green', 'yellow', 'red']);
@@ -289,7 +305,14 @@ function normalizeRef(raw) {
     ref.signalSince = STAMP_RE.test(raw.signalSince ?? '') ? raw.signalSince : '';
     // Флажки преподавателя: жёлтый, красный, синий, зелёный, без повторов и в постоянном порядке.
     ref.flags = FLAG_COLORS.filter((color) => Array.isArray(raw.flags) && raw.flags.includes(color));
+    // Персонаж в студии группы: внешность и роль выбирает сам студент на панели.
+    const look = cleanLook(raw.look);
+    if (Object.keys(look).length) ref.look = look;
+    else delete ref.look;
+    if (STUDIO_ROLES.includes(raw.studioRole)) ref.studioRole = raw.studioRole;
+    else delete ref.studioRole;
   }
+  if (raw.kind !== 'student') { delete ref.look; delete ref.studioRole; }
   if (raw.kind === 'flagname') {
     // Подпись цвета флажка: «Красный — группа риска». Одна запись на цвет.
     if (!FLAG_COLORS.includes(raw.color)) return null;
@@ -339,6 +362,9 @@ function normalizeRef(raw) {
     if (!ref.name || !ref.work || !ref.date || !(ref.students.length || ref.missed.length)) return null;
   }
   if (raw.kind === 'group') {
+    // Студия: что куплено на гонорар (расширения и оборудование), без повторов.
+    ref.studioBought = STUDIO_ITEMS.filter((id) => Array.isArray(raw.studioBought) && raw.studioBought.includes(id));
+    if (!ref.studioBought.length) delete ref.studioBought;
     ref.petName = String(raw.petName ?? '').trim().slice(0, 24);
     ref.petSince = MOMENT_RE.test(raw.petSince ?? '') ? raw.petSince : '';
     // Вид питомца: мамонт, кулунчук, куобах, бэдэр, хаар эбэ. Зайчонок из 1.56 стал куобахом.
@@ -379,7 +405,7 @@ function normalizeRef(raw) {
     }));
   }
   if (raw.kind !== 'group') {
-    for (const field of ['petKind', 'petCoat', 'dutyFrom', 'dutyExempt', 'duty', 'headman', 'headCode']) delete ref[field];
+    for (const field of ['studioBought', 'petKind', 'petCoat', 'dutyFrom', 'dutyExempt', 'duty', 'headman', 'headCode']) delete ref[field];
   }
   if (raw.kind === 'notice') {
     ref.name = ref.name.slice(0, 200);
@@ -1136,4 +1162,4 @@ class EventStore {
   }
 }
 
-module.exports = { PET_COATS_IDS, EventStore, StoreError, normalizeEvent, normalizeRecord, revision, attendanceId, eventDiff, CHANGE_DAYS, PET_KINDS, petKindLockKey, petKindLocked };
+module.exports = { LOOK_OPTIONS, STUDIO_ITEMS, STUDIO_ROLES, cleanLook, PET_COATS_IDS, EventStore, StoreError, normalizeEvent, normalizeRecord, revision, attendanceId, eventDiff, CHANGE_DAYS, PET_KINDS, petKindLockKey, petKindLocked };
