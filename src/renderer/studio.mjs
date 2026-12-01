@@ -188,10 +188,11 @@ export const STATIONS = {
   board: { name: 'у доски заказов', need: '', slots: [[1.9, 9.4, 1, 0]] },
   mic: { name: 'у микрофона', need: 'sound', slots: [[21.6, 3.4, 0, 0]] },
   cyc: { name: 'у циклорамы', need: '', slots: [[7.0, 3.4, 0, 0], [8.8, 3.0, 0, 0]] },
-  bench: { name: 'на скамейке ожидания', need: '', slots: [[13.5, 9.35, 0, 1], [15.0, 9.35, 0, 1], [16.5, 9.35, 0, 1]] },
+  // Две скамейки по три места; спящие садятся первыми.
+  bench: { name: 'на скамейке ожидания', need: '', slots: [[13.5, 8.95, 0, 1], [15.0, 8.95, 0, 1], [16.5, 8.95, 0, 1], [13.5, 11.75, 0, 1], [15.0, 11.75, 0, 1], [16.5, 11.75, 0, 1]] },
 };
-// Кому не хватило скамейки — стоят рядом в зоне ожидания.
-for (let row = 0; row < 4; row += 1) for (let col = 0; col < 5; col += 1) STATIONS.bench.slots.push([12.6 + col * 1.7 + (row % 2) * 0.85, 10.9 + row * 1.6, 0, 0]);
+// Кому не хватило скамеек — стоят рядом в зоне ожидания.
+for (let row = 0; row < 4; row += 1) for (const x of [18.3, 19.6]) STATIONS.bench.slots.push([x + (row % 2) * 0.3, 9.2 + row * 1.4, 0, 0]);
 
 /** Где делают работу каждого вида. */
 export const STATION_OF_KIND = {
@@ -289,19 +290,33 @@ export function placeCast({ people, group, choice = {}, rest = {} }) {
     return STATIONS[id].slots[index];
   };
   const usable = (id) => !STATIONS[id].need || have.has(STATIONS[id].need);
-  return people.map((person, n) => {
+  // Сначала места работы, затем скамейки: спящие садятся первыми, в телефоне — могут и постоять.
+  const plan = people.map((person) => {
     const tasks = person.tasks;
     const picked = tasks.find((task) => task.id === choice[person.name]) ?? tasks[0] ?? null;
     const task = rest[person.name] ? null : picked;
     let at = task ? task.station : 'bench';
     let note = '';
     if (task && !usable(at)) { note = 'noGear'; at = 'desk'; }
-    let slot = take(at);
-    if (!slot && at !== 'bench') { note = 'busy'; at = 'bench'; slot = take('bench'); }
-    if (!slot) slot = [16 + (n % 5), 12 + Math.floor(n / 5) * 0.8, 0, 0];
-    const idle = at === 'bench' ? (hash(person.name) % 2 ? 'sleep' : 'phone') : '';
-    return { ...person, task: at === 'bench' ? null : task, at, slot, note, idle, level };
+    let slot = at === 'bench' ? null : take(at);
+    if (!slot && at !== 'bench') { note = 'busy'; at = 'bench'; }
+    return { person, task, at, slot, note, idle: hash(person.name) % 2 ? 'sleep' : 'phone' };
   });
+  const waiting = plan.filter((item) => item.at === 'bench').sort((a, b) => Number(b.idle === 'sleep') - Number(a.idle === 'sleep'));
+  for (const item of waiting) {
+    item.slot = take('bench');
+    // Стоя не спят: кому не хватило скамейки, сидит в телефоне.
+    if (!item.slot?.[3]) item.idle = 'phone';
+  }
+  return plan.map(({ person, task, at, slot, note, idle }, n) => ({
+    ...person,
+    task: at === 'bench' ? null : task,
+    at,
+    slot: slot ?? [16 + (n % 5), 12 + Math.floor(n / 5) * 0.8, 0, 0],
+    note,
+    idle: at === 'bench' ? idle : '',
+    level,
+  }));
 }
 
 /* Рисование */
@@ -514,6 +529,88 @@ function figure(look, { back = false, pose = 'down', tool = '', typing = false, 
   // Рука отделена от туловища тенью.
   if (pose !== 'up') { shade(18, sleeveEnd, armL + 1, armL + 1, '#000000', 0.18); if (pose === 'down') shade(18, sleeveEnd, armR, armR, '#000000', 0.12); }
 
+  // Мелкие детали в полточки: пряди, нос, швы, манжеты, складки, карманы, шнурки, блики со стороны света (слева).
+  const fine = (x, y, w, h, fill, opacity = 1) => over.push([x, y, w, h, fill, opacity]);
+  const INK = '#000000';
+  const LIGHT = '#ffffff';
+  const shortHair = !longHair && hs !== 'bob';
+  const covered = ['cap', 'ushanka'].includes(look.acc);
+  if (!covered && hs !== 'spiky') {
+    // Пряди и блик на макушке.
+    for (const x of [9.5, 12, 14.5]) fine(x, 2, 0.5, back ? 10 : 3.5, INK, 0.18);
+    fine(9, 1.5, 3.5, 0.5, LIGHT, 0.32);
+    fine(8, 2.5, 1, 0.5, LIGHT, 0.18);
+    if (!back && longHair) for (const x of [6.5, 16.5]) fine(x, 7, 0.5, 14, INK, 0.2);
+    if (!back && (longHair || hs === 'bob')) { fine(7, 6, 0.5, 8, LIGHT, 0.14); fine(16, 6, 0.5, 8, INK, 0.14); }
+    if (back && hs === 'long') for (const x of [9, 11.5, 14]) fine(x, 15, 0.5, 8, INK, 0.18);
+  }
+  if (hs === 'spiky' && !covered) for (const x of [8.5, 10.5, 12.5, 14.5]) fine(x, 0.5, 0.5, 1, LIGHT, 0.3);
+  if (!back) {
+    // Нос: блик на спинке и тень ноздрей; уголки губ; тень под скулами; ухо.
+    fine(12, 9.5, 0.5, 1.5, LIGHT, 0.22);
+    fine(11.5, 11.5, 1, 0.5, INK, 0.22);
+    fine(10.5, 13, 0.5, 0.5, INK, 0.18);
+    fine(13, 13, 0.5, 0.5, INK, 0.18);
+    fine(8, 13, 0.5, 1, INK, 0.1);
+    fine(15.5, 13, 0.5, 1, INK, 0.14);
+    if (shortHair && !covered) { fine(6.25, 8.5, 0.5, 1.5, INK, 0.22); fine(17.25, 8.5, 0.5, 1.5, INK, 0.22); }
+    // Нижние веки — взгляд живее.
+    fine(9, 11, 2, 0.5, INK, 0.12);
+    fine(13, 11, 2, 0.5, INK, 0.12);
+  }
+  // Ворот и плечевые швы.
+  fine(bodyL + 1, 18.5, 2.5, 0.5, INK, 0.12);
+  fine(bodyR - 2.5, 18.5, 2.5, 0.5, INK, 0.16);
+  if (pose !== 'up') {
+    // Манжеты или край короткого рукава, складка на локте, пальцы.
+    for (const x of [armL, armR]) {
+      if (pose === 'right' && x === armR) continue;
+      if (longSleeves) fine(x, 26.5, 2, 0.5, INK, 0.3);
+      else fine(x, 22.5, 2, 0.5, INK, 0.28);
+      if (longSleeves) fine(x + 0.5, 23, 1, 0.5, INK, 0.18);
+      fine(x + 0.5, 29, 0.5, 1, INK, 0.2);
+      fine(x + 1.25, 29, 0.5, 1, INK, 0.14);
+    }
+    fine(armL, 18, 0.5, sleeveEnd - 17, LIGHT, 0.14);
+  }
+  if (!dress && !tunic) {
+    // Складки ткани у пояса.
+    fine(bodyL + 2, 26.5, 2, 0.5, INK, 0.12);
+    fine(bodyR - 3.5, 27.5, 2, 0.5, INK, 0.14);
+  }
+  if (!back) {
+    const top = look.top;
+    if (top === 'tee') { fine(9.5, 20, 5, 2.5, LIGHT, 0.3); fine(10.5, 20.5, 3, 1.5, 'var(--hair)', 0.55); }
+    if (top === 'hood') { fine(9.75, 22.5, 1, 0.75, '#c9d1d9'); fine(12.75, 22.5, 1, 0.75, '#c9d1d9'); }
+    if (top === 'shirt') { fine(14, 20, 2, 0.5, INK, 0.25); fine(14, 20.5, 0.5, 1.5, INK, 0.15); fine(15.5, 20.5, 0.5, 1.5, INK, 0.15); }
+    if (top === 'jacket') { for (let y = 18; y < 29; y += 1) fine(11.75, y + 0.25, 0.5, 0.5, '#8b949e', 0.9); fine(8, 25.5, 2, 0.5, INK, 0.3); fine(14, 25.5, 2, 0.5, INK, 0.3); }
+    if (top === 'sweater') for (let x = bodyL + 0.5; x < bodyR; x += 2) fine(x, 25, 0.5, 4, INK, 0.08);
+    if (dress) { fine(bodyL, 26, bodyR - bodyL + 1, 0.5, INK, 0.2); fine(11.25, 25.5, 1.5, 1, LIGHT, 0.5); }
+  }
+  if (!dress && !tunic && look.bottom !== 'skirt') {
+    // Карманы, гульфик, колени, подгиб штанин.
+    if (!back) {
+      fine(7.5, 30.5, 2, 0.5, INK, 0.28);
+      fine(14.5, 30.5, 2, 0.5, INK, 0.28);
+      fine(11.75, 30, 0.5, 2.5, INK, 0.22);
+    } else {
+      fine(8, 31, 2.5, 2, INK, 0.16);
+      fine(13.5, 31, 2.5, 2, INK, 0.16);
+    }
+    if (look.bottom !== 'shorts') {
+      fine(7, 35.5, 4, 0.5, INK, 0.12);
+      fine(13, 36, 4, 0.5, INK, 0.12);
+      fine(7, 39.5, 4, 0.5, INK, 0.2);
+      fine(13, 39.5, 4, 0.5, INK, 0.2);
+      fine(7, 30, 0.5, 10, LIGHT, 0.1);
+      if (look.bottom === 'jeans' && !back) { fine(7.5, 31, 0.5, 0.5, '#e3b341', 0.6); fine(9, 31, 0.5, 0.5, '#e3b341', 0.6); fine(14.5, 31, 0.5, 0.5, '#e3b341', 0.6); fine(16, 31, 0.5, 0.5, '#e3b341', 0.6); }
+    }
+  }
+  // Обувь: подошва, шнурки, носок.
+  fine(6, 42.5, 5, 0.5, INK, 0.3);
+  fine(13, 42.5, 5, 0.5, INK, 0.3);
+  if (!back) for (const x of [7.5, 8.5, 14.5, 15.5]) fine(x, 41.25, 0.5, 0.5, look.shoes === '#f0f6fc' ? '#8b949e' : '#f0f6fc', 0.85);
+
   // Сидя: бёдра уходят вперёд (их не видно), туловище опускается на 5 точек. Спиной к нам ног не видно совсем.
   const lift = sit ? 5 : 0;
   const mapY = (y) => (!sit ? y : y < 33 ? y + lift : back || y < 38 ? null : y);
@@ -555,8 +652,10 @@ function figure(look, { back = false, pose = 'down', tool = '', typing = false, 
     const [x, y, w, h, fill, opacity] = item;
     const extra = opacity === 1 ? {} : { opacity };
     if (!sit) { g.append(rect(x, y, w, h, fill, extra)); continue; }
-    for (let row = y; row < y + h; row += 1) { const ny = mapY(row); if (ny != null) g.append(rect(x, ny, w, 1, fill, extra)); }
+    for (let row = y; row < y + h; row += 1) { const ny = mapY(Math.floor(row)); if (ny != null) g.append(rect(x, ny + (row - Math.floor(row)), w, Math.min(1, y + h - row), fill, extra)); }
   }
+  // Сидя лицом к нам: колени — светлый верх бёдер и тень под коленями.
+  if (sit && !back) { g.append(rect(7, 35, 10, 0.5, '#ffffff', { opacity: 0.18 }), rect(7, 37.5, 10, 0.5, '#000000', { opacity: 0.3 })); }
   if (typing) g.append(el('g', { class: 'sttype' }, [rect(armR, 27 + lift, 2, 2, SKIN)]));
   if (tool === 'phone' && !back) g.append(rect(armR + 1.3, 25.4 + lift, 1.4, 2.4, '#79c0ff', { class: 'stphone' }));
   if (tool === 'clapper') for (let x = armR; x <= armR + 4; x += 2) g.append(rect(x, 22 + lift, 1, 1, '#f0f6fc', { class: 'stclap' }));
@@ -790,6 +889,10 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
   box(12.6, 17.4, 8.2, 9.0, 0.75, 0.95, '#8a6a43', '#6e5236', '#5c4630');
   box(12.8, 13.1, 8.6, 8.9, 0, 0.75, '#30363d', '#21262d', '#161b22');
   box(16.9, 17.2, 8.6, 8.9, 0, 0.75, '#30363d', '#21262d', '#161b22');
+  box(12.6, 17.4, 11.0, 11.25, 0.9, 1.9, '#6e5236', '#5c4630', '#4a3826');
+  box(12.6, 17.4, 11.0, 11.8, 0.75, 0.95, '#8a6a43', '#6e5236', '#5c4630');
+  box(12.8, 13.1, 11.4, 11.7, 0, 0.75, '#30363d', '#21262d', '#161b22');
+  box(16.9, 17.2, 11.4, 11.7, 0, 0.75, '#30363d', '#21262d', '#161b22');
   // Зона отдыха, вывеска, растение.
   if (have.has('lounge')) {
     quad(floorQ(12.5, 18, 12.8, 17.4), '#6e2b4a', -4);
@@ -814,7 +917,7 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
     const wp = workPose(person.role, person.at, person.idle);
     const [x, y0] = P(sx, sy, 0);
     // Сидя лицом к нам (скамейка) — чуть выше: бёдра на сиденье, ноги свисают перед ним.
-    const y = y0 - (sit && !back ? 3 : 0);
+    const y = y0 - (sit && !back ? 1 : 0);
     const holder = el('g', { class: 'stperson', 'data-person': person.name, tabindex: 0, role: 'button', 'aria-label': labels.person?.(person) ?? person.name });
     holder.style.transform = `translate(${f(x)}px, ${f(y)}px)`;
     holder.addEventListener('click', () => onPick(person.name));
@@ -834,7 +937,9 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
       glow(7.2, 2.2, 0, 22, 'url(#st-cool)', 6, 'stflash');
     }
     if (wp.sleep) {
-      for (const [i, [zx, zy, char]] of [[4, -18, 'z'], [6, -21, 'z'], [8, -24, 'Z']].entries()) {
+      // Сидя голова ниже: буквы сна — сразу над ней.
+      const top = sit ? -12 : -14;
+      for (const [i, [zx, zy, char]] of [[3, top, 'z'], [4.5, top - 2, 'z'], [6, top - 4, 'Z']].entries()) {
         const z = el('text', { x: zx, y: zy, class: 'stzzz', text: char });
         z.style.animationDelay = `-${i}s`;
         holder.append(z);
@@ -855,7 +960,7 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
   }
   const zones = [
     [labels.zone?.('cyc') ?? 'cyc', 3, 12, 0, 6, ''], [labels.zone?.('sound') ?? 'sound', 17.9, W, 0, 5.4, 'sound'], [labels.zone?.('pc') ?? 'pc', 20.4, W, 7, 14.4, 'pc'],
-    [labels.zone?.('mirror') ?? 'mirror', 0, 3.2, 1, 7, 'mirror'], [labels.zone?.('desk') ?? 'desk', 0, 10, 11, D, ''], [labels.zone?.('bench') ?? 'bench', 12.2, 19, 7.8, 10.6, ''],
+    [labels.zone?.('mirror') ?? 'mirror', 0, 3.2, 1, 7, 'mirror'], [labels.zone?.('desk') ?? 'desk', 0, 10, 11, D, ''], [labels.zone?.('bench') ?? 'bench', 12.2, 19, 7.8, 13.2, ''],
   ];
   const zoneLayer = el('g', { class: 'stzones' });
   for (const [name, x0, x1, , y1, need] of zones) {

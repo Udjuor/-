@@ -94,6 +94,11 @@ test('расстановка: задача — на её место, нет об
   assert.equal(placed.filter((p) => p.at === 'board').length, 1, 'у доски одно место');
   assert.equal(placed.filter((p) => p.note === 'busy').length, 11, 'остальные ждут: место занято');
   assert.equal(new Set(placed.map((p) => p.slot.join())).size, 12, 'никто не стоит друг на друге');
+  const waiting = placed.filter((p) => p.at === 'bench');
+  assert.ok(waiting.every((p) => p.idle !== 'sleep' || p.slot[3] === 1), 'спят только сидя');
+  const sleepers = waiting.filter((p) => p.idle === 'sleep').length;
+  assert.equal(waiting.filter((p) => p.slot[3] === 1 && p.idle === 'sleep').length, Math.min(sleepers, 6), 'спящие садятся первыми');
+  assert.equal(waiting.filter((p) => p.slot[3] === 1).length, 6, 'две скамейки по три места');
 });
 
 test('репутация: доля работ в срок за 60 дней', () => {
