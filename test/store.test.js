@@ -576,6 +576,22 @@ test('сдача, поручения, запись и заявки нормал�
   assert.deepEqual(noDeadline.handIn, {}, 'без срока нечего сдавать');
   const materials = await store.save({ ...sample, type: 'event', participants: ['Иванов'], deadline: '2026-11-12T18:00', handIn: { 'Иванов': 'done' } });
   assert.deepEqual(materials.handIn, {}, 'материалы мероприятия сдаются целиком');
+  // Работы: исполнители только из участников, сдача с моментом, вид по списку, без срока работа не хранится.
+  const withWorks = await store.save({ ...sample, type: 'event', participants: ['Иванов', 'Петров'], works: [
+    { kind: 'photoPick', assignees: ['Иванов', 'Чужой'], team: true, due: '2026-11-13T19:00', draft: '2026-11-20T18:00', handIn: { 'Иванов': 'done', 'Чужой': 'done' }, handInAt: { 'Иванов': '2026-11-13T10:00', 'Чужой': '2026-11-13T10:00' } },
+    { kind: 'unknown', assignees: ['Петров'], due: '2026-11-20T18:00', handIn: { 'Петров': 'rework' }, handInAt: { 'Петров': '2026-11-13T10:00' } },
+    { kind: 'reels', assignees: ['Петров'], due: '' },
+  ] });
+  assert.equal(withWorks.works.length, 2);
+  assert.deepEqual(withWorks.works[0].assignees, ['Иванов']);
+  assert.deepEqual(withWorks.works[0].handInAt, { 'Иванов': '2026-11-13T10:00' });
+  assert.equal(withWorks.works[0].draft, '', 'черновик позже срока не нужен');
+  assert.equal(withWorks.works[1].kind, 'other');
+  assert.deepEqual(withWorks.works[1].handInAt, {}, 'момент только у сдавших');
+  const teamTask = await store.save({ ...sample, type: 'task', participants: ['Иванов'], deadline: '2026-11-12T18:00', workKind: 'filmEdit', team: true, handIn: { 'Иванов': 'done' }, handInAt: { 'Иванов': '2026-11-12T19:00' } });
+  assert.deepEqual([teamTask.workKind, teamTask.team, teamTask.handInAt['Иванов']], ['filmEdit', true, '2026-11-12T19:00']);
+  const lesson = await store.save({ ...sample, type: 'lesson', participants: ['Иванов'], workKind: 'filmEdit', team: true, works: [{ kind: 'reels', assignees: ['Иванов'], due: '2026-11-13T19:00' }] });
+  assert.deepEqual([lesson.workKind, lesson.team, lesson.works], [undefined, undefined, undefined], 'у занятия работ нет');
   const meeting = await store.save({ ...sample, type: 'meeting', decisions: [{ text: ' Зал ', who: 'Павлов', due: '2026-11-20', done: true }, { text: '' }, { text: 'Без срока', due: 'потом' }] });
   assert.deepEqual(meeting.decisions.map((d) => [d.text, d.who, d.due, d.done]), [['Зал', 'Павлов', '2026-11-20', true], ['Без срока', '', '', false]]);
   assert.ok(meeting.decisions[0].id);

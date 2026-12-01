@@ -2,7 +2,7 @@ import { CANCEL_REASONS, JOURNAL_ACTIONS, JOURNAL_FIELD_LABELS, SIGNAL_ABSENT_WE
 import { qrPath } from './qr.mjs';
 import {
   ABSENCE_REASONS, ABSENT_FROM_MINUTE, EVENT_TYPES, STUDY_DAY, isAllDay, MAX_REPEATS, REPEATS, practiceSpan, repeatDates, seriesFrom, LATE_FROM_MINUTE, actualStart, countsLateness, startDelay, OWN_CAMERA, activeNotices, addDays, addMonths, buildReport, busyFrom, TEMPLATE_FIELDS, deadlineAlerts, deadlineList, deadlineState, equipmentCount, equipmentLabel, equipmentNow, eventState, eventsOn, findConflicts, freeStock, fromISO, groupMembers, memoApplies, memoData, fromMinutes, hourRange, layoutDay,
-  monthWeeks, nameKey, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
+  monthWeeks, nameKey, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
 } from './logic.mjs';
 
 import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
@@ -878,7 +878,7 @@ function showDetails(id) {
       class: 'plain',
       id: 'open-handin',
       onclick: () => { dialog.close(); openHandIn(event.id); },
-    }, t('Сдача: {0} из {1}', [handInSummary(event).done, event.participants.length])),
+    }, t('Сдача: {0} из {1}', [workSummary(worksOf(event)[0]).done, event.participants.length])),
     canManage() && memoApplies(event) && !event.cancelled && h('button', { class: 'plain', onclick: () => { dialog.close(); createMemo(event); } }, t('Служебная записка')),
     canManage() && (event.cancelled
       ? h('button', { class: 'plain', id: 'uncancel', onclick: () => setCancelled(event, false) }, t('Всё-таки состоялось'))
@@ -965,6 +965,7 @@ function showDetails(id) {
         : t('Ждёт согласования преподавателем. Отметки появятся после согласования.')),
       proposalNote(event),
       decisionsSection(event),
+      worksSection(event),
       listGroup(t('Участники: {0}', [event.participants.length]), event.participants.map((name) => roleText(event, name)), true),
       listGroup(t('Техника'), event.equipment.map((name) => gearLabel(event, name)), false),
       event.ownCameras.length > 0 && listGroup(t('Со своей камерой'), event.ownCameras, false),
@@ -1230,8 +1231,19 @@ async function openForm(source = {}) {
     }, tp('days', count))),
     h('button', { type: 'button', onclick: () => { $('f-deadline').value = ''; } }, t('Без срока'))));
   deadline.append(h('p', { class: 'help' }, t('Кнопки считают дни от даты события, срок ставится на 18:00.')));
+  // Задание: какая это работа и кто сдаёт — каждый сам или команда одной сдачей.
+  const taskBox = h('div', { class: 'taskwork' },
+    h('label', { class: 'field' }, h('span', { class: 'label' }, t('Вид работы')),
+      workKindSelect('f-workkind', source.workKind || 'other', () => {
+        if (!$('f-deadline').value) $('f-deadline').value = defaultDue($('f-workkind').value, { date: $('f-date').value || state.date, start: $('f-start').value, end: $('f-end').value }).due;
+      })),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'f-team', checked: source.team === true }),
+      h('span', {}, t('Командная работа: одна сдача на всех участников'))),
+    h('p', { class: 'help' }, t('Личная — каждый сдаёт сам. Командная — сдача отмечается сразу всей команде, отдельного участника можно снять.')));
+  deadline.append(taskBox);
   const showDeadline = () => {
     deadline.hidden = !DEADLINE_TYPES.includes(draft.type);
+    taskBox.hidden = draft.type !== 'task';
     deadline.querySelector('label').textContent = deadlineLabel(draft.type);
   };
   showDeadline();
@@ -1354,6 +1366,8 @@ async function openForm(source = {}) {
     cancelReason: source.cancelReason ?? '',
     prepMinutes: draft.type === 'lesson' ? 0 : Math.max(0, Math.round(Number($('f-prep').value) || 0)),
     ...readDeadline(),
+    workKind: draft.type === 'task' ? $('f-workkind').value : '',
+    team: draft.type === 'task' && $('f-team').checked,
     place: $('f-place').value.trim(),
     responsible: $('f-responsible').value.trim(),
     ...($('f-unit') ? { unit: $('f-unit').value } : source.unit ? { unit: source.unit } : {}),
@@ -3574,6 +3588,27 @@ function deadlineItems() {
   return items;
 }
 
+/** Работы мероприятий в бегущей строке: кто ещё не сдал и до какого срока. Скрытых с панелей — без фамилий. */
+function workItems() {
+  const alerts = workAlerts(state.events, moment());
+  const hiddenNames = new Set(refsOf('student').filter((ref) => ref.hidePublic === true).map((ref) => nameKey(ref.name)));
+  const shown = (names) => names.filter((name) => canManage() || !hiddenNames.has(nameKey(name)));
+  const items = alerts.slice(0, MAX_DEADLINE_ALERTS).map(({ event, work, waiting, late }) => {
+    const names = shown(waiting);
+    const what = workTitle(event, work);
+    return {
+      id: `work-${event.id}-${work.id}-${waiting.length}`,
+      color: late ? 'red' : 'yellow',
+      name: late
+        ? (names.length ? t('Просрочено: {0}. Не сдали: {1}', [what, names.join(', ')]) : t('Просрочено: {0}', [what]))
+        : (names.length ? t('{0} — сдать до {1}: {2}', [what, momentText(work.due), names.join(', ')]) : t('{0} — сдать до {1}', [what, momentText(work.due)])),
+    };
+  });
+  const rest = alerts.length - items.length;
+  if (rest > 0) items.push({ id: 'work-rest', color: 'yellow', name: t('Ещё работ к сдаче: {0}', [rest]) });
+  return items;
+}
+
 /** Период болезни: «12 ноября» или «12–15 ноября». */
 function sickPeriod(period) {
   return period.from === period.to ? shortDay(period.from) : t('{0} — {1}', [shortDay(period.from), shortDay(period.to)]);
@@ -3746,7 +3781,7 @@ function petItems() {
 /** Перезапускает строку, только если изменилось содержимое: иначе она бы дёргалась. */
 function refreshTicker() {
   const holiday = holidayGreeting(state.skin, now().iso);
-  const notices = [...(holiday ? [{ id: holiday.id, color: 'birthday', name: t(holiday.text) }] : []), ...birthdayItems(), ...bestGroupItems(), ...activeNotices(refsOf('notice'), moment()), ...deadlineItems(), ...certificateItems(), ...petItems()];
+  const notices = [...(holiday ? [{ id: holiday.id, color: 'birthday', name: t(holiday.text) }] : []), ...birthdayItems(), ...bestGroupItems(), ...activeNotices(refsOf('notice'), moment()), ...deadlineItems(), ...workItems(), ...certificateItems(), ...petItems()];
   const box = $('ticker');
   $('notices-open').hidden = isClient();
   const key = JSON.stringify([notices.map((notice) => [notice.id, notice.name, notice.color]), box.clientWidth]);
@@ -3882,8 +3917,8 @@ function deadlineTable(title, events, late = false) {
         h('td', {}, event.responsible || t('Не указан')),
         h('td', {}, event.type === 'task' && event.participants.length
           ? (canManage()
-            ? h('button', { class: 'linkbutton', onclick: () => openHandIn(event.id) }, t('{0} из {1}', [handInSummary(event).done, event.participants.length]))
-            : t('{0} из {1}', [handInSummary(event).done, event.participants.length]))
+            ? h('button', { class: 'linkbutton', onclick: () => openHandIn(event.id) }, t('{0} из {1}', [workSummary(worksOf(event)[0]).done, event.participants.length]))
+            : t('{0} из {1}', [workSummary(worksOf(event)[0]).done, event.participants.length]))
           : '—'),
         h('td', {}, canManage() && h('button', {
           class: 'plain',
@@ -3891,35 +3926,139 @@ function deadlineTable(title, events, late = false) {
         }, event.deadlineDone ? t('Вернуть в работу') : t('Отметить сдачу')))))))));
 }
 
-/* Сдача по студентам */
+/* Работы и сдача по студентам */
 
 const handInLabel = (status) => ({ done: t('Сдал'), rework: t('На доработке'), missing: t('Не сдал') })[status];
 
-/** Кто из участников сдал работу. Каждое нажатие сохраняется сразу. */
-function openHandIn(id) {
+/** Список видов работ по скорости. */
+function workKindSelect(id, value, onchange) {
+  return h('select', { id, onchange },
+    WORK_SPEEDS.map(([speed, name]) => h('optgroup', { label: t(name) },
+      WORK_KINDS.filter((row) => row[2] === speed).map(([kind, label]) => h('option', { value: kind, selected: kind === value }, t(label))))));
+}
+
+const workName = (work) => (work.title && work.title !== workKindName(work.kind) ? work.title : t(workKindName(work.kind)));
+const workTitle = (event, work) => (work.main ? event.title : t('{0} — {1}', [workName(work), event.title]));
+const workDueText = (work) => {
+  const due = momentText(work.due);
+  if (work.closed) return t('{0}. Срок закрыт', [due]);
+  return work.due <= moment() && workSummary(work).done < work.assignees.length ? t('{0}. Просрочено', [due]) : due;
+};
+
+/** Сохраняет одну работу: основную — в поля задания, остальные — в список работ. */
+async function saveWork(event, work, changes) {
+  if (work.main) {
+    const patch = {};
+    if ('handIn' in changes) patch.handIn = changes.handIn;
+    if ('handInAt' in changes) patch.handInAt = changes.handInAt;
+    if ('closed' in changes) patch.deadlineDone = changes.closed;
+    return patchEvent(event, patch);
+  }
+  const works = (event.works ?? []).map((item) => (item.id === work.id ? { ...item, ...changes } : item));
+  return patchEvent(event, { works });
+}
+
+/** Работы задания или мероприятия: что сдать, кому, к какому сроку и сколько сдали. */
+function worksSection(event) {
+  if (!['task', 'event'].includes(event.type) || event.pending) return null;
+  const works = worksOf(event);
+  const suggestions = event.type === 'event' ? suggestWorks(event) : [];
+  if (!works.length && !canManage()) return null;
+  const box = h('section', { class: 'group works', id: 'works' });
+  const reopen = (saved) => { if (saved) { $('details').close(); showDetails(saved.id); } };
+  const addFrom = async (items) => reopen(await patchEvent(event, { works: [...(event.works ?? []), ...items] }));
+  const showAdd = () => {
+    const kind = workKindSelect('w-kind', event.type === 'event' ? 'photoPick' : 'other', () => {
+      const due = defaultDue($('w-kind').value, event);
+      $('w-due').value = due.due;
+      $('w-draft').value = due.draft;
+      draftField.hidden = workSpeed($('w-kind').value) !== 'long';
+    });
+    const first = defaultDue(event.type === 'event' ? 'photoPick' : 'other', event);
+    const draftField = h('label', { class: 'field', hidden: true }, h('span', { class: 'label' }, t('Черновик к')), h('input', { type: 'datetime-local', id: 'w-draft', value: first.draft }));
+    const people = event.participants.map((name) => h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', 'data-assignee': name, checked: Boolean(event.roles?.[name]) }), roleText(event, name)));
+    const failure = h('p', { class: 'message error' });
+    box.replaceChildren(h('h3', {}, t('Новая работа')),
+      h('form', {
+        class: 'workform',
+        onsubmit: async (e) => {
+          e.preventDefault();
+          const assignees = [...box.querySelectorAll('[data-assignee]:checked')].map((input) => input.dataset.assignee);
+          if (!assignees.length) { failure.textContent = t('Отметьте, кто сдаёт работу.'); return; }
+          if (!$('w-due').value) { failure.textContent = t('Укажите срок.'); return; }
+          await addFrom([{ id: crypto.randomUUID(), kind: $('w-kind').value, title: $('w-title').value.trim(), assignees, team: $('w-team').checked, due: $('w-due').value, draft: workSpeed($('w-kind').value) === 'long' ? $('w-draft').value : '', handIn: {}, handInAt: {} }]);
+        },
+      },
+      h('label', { class: 'field' }, h('span', { class: 'label' }, t('Вид работы')), kind),
+      h('label', { class: 'field' }, h('span', { class: 'label' }, t('Название, если нужно')), h('input', { id: 'w-title', maxlength: 120, placeholder: t('Например, ролик для соцсетей колледжа') })),
+      h('fieldset', { class: 'field' }, h('legend', {}, t('Кто сдаёт')), people),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'w-team' }), h('span', {}, t('Командная работа: одна сдача на всех'))),
+      h('label', { class: 'field' }, h('span', { class: 'label' }, t('Срок')), h('input', { type: 'datetime-local', id: 'w-due', value: first.due })),
+      draftField,
+      h('p', { class: 'help' }, t('Срок ставится по виду работы от даты мероприятия: к мероприятию — к его началу, оперативная — 24 часа, обычная — 3 дня, долгая — 14 дней с черновиком на 7-й. Его можно изменить.')),
+      failure,
+      h('div', { class: 'targets' }, h('button', { type: 'submit', class: 'primary', id: 'w-save' }, t('Добавить работу')), h('button', { type: 'button', class: 'plain', onclick: () => reopen(event) }, t('Отмена')))));
+  };
+  box.append(
+    h('h3', {}, t('Работы: {0}', [works.length])),
+    works.length > 0 && h('ul', { class: 'worklist' }, works.map((work) => {
+      const sum = workSummary(work);
+      return h('li', { 'data-work': work.id, class: work.due <= moment() && !work.closed && sum.done < sum.total ? 'late' : '' },
+        h('div', {},
+          h('strong', {}, workName(work)),
+          h('span', { class: 'help' }, [t(workSpeedName(workSpeed(work.kind))), work.team ? t('командная') : t('личная')].join(', ')),
+          h('div', { class: 'help' }, work.team ? t('Команда: {0}', [work.assignees.join(', ')]) : work.assignees.join(', ')),
+          h('div', { class: 'help' }, [t('Срок: {0}', [workDueText(work)]), work.draft && t('черновик к {0}', [momentText(work.draft)])].filter(Boolean).join('; '))),
+        h('div', { class: 'targets' },
+          canManage()
+            ? h('button', { class: 'plain', 'data-handin': work.id, onclick: () => { $('details').close(); openHandIn(event.id, work.id); } }, t('Сдали {0} из {1}', [sum.done, sum.total]))
+            : h('span', {}, t('Сдали {0} из {1}', [sum.done, sum.total])),
+          canManage() && !work.main && h('button', { class: 'plain', 'data-removework': work.id, 'aria-label': t('Убрать работу'), onclick: async () => reopen(await patchEvent(event, { works: (event.works ?? []).filter((item) => item.id !== work.id) })) }, '×')));
+    })),
+    canManage() && h('div', { class: 'targets' },
+      h('button', { type: 'button', class: 'plain', id: 'add-work', onclick: showAdd }, t('Добавить работу')),
+      suggestions.length > 0 && h('button', {
+        type: 'button', class: 'plain', id: 'suggest-works',
+        title: suggestions.map((item) => `${t(workKindName(item.kind))}: ${item.assignees.join(', ')}`).join('\n'),
+        onclick: () => addFrom(suggestions.map((item) => ({ id: crypto.randomUUID(), title: '', handIn: {}, handInAt: {}, ...item }))),
+      }, t('Работы по ролям: {0}', [suggestions.length]))),
+  );
+  return box;
+}
+
+/** Кто из исполнителей сдал работу. Каждое нажатие сохраняется сразу, с моментом сдачи. */
+function openHandIn(id, workId = 'main') {
   const dialog = $('handin');
   const draw = () => {
     const event = state.allEvents.find((e) => e.id === id);
-    if (!event) return dialog.close();
-    const summary = handInSummary(event);
+    const work = event && worksOf(event).find((item) => item.id === workId);
+    if (!work) return dialog.close();
+    const summary = workSummary(work);
     const setStatus = async (names, status) => {
-      const handIn = { ...event.handIn };
+      const handIn = { ...work.handIn };
+      const handInAt = { ...work.handInAt };
+      const when = moment();
       for (const name of names) {
         if (status === 'missing') delete handIn[name];
         else handIn[name] = status;
+        // Уже сданное сохраняет свой момент сдачи.
+        if (status === 'done') handInAt[name] = work.handIn[name] === 'done' && work.handInAt[name] ? work.handInAt[name] : when;
+        else delete handInAt[name];
       }
-      if (await patchEvent(event, { handIn })) draw();
+      if (await saveWork(event, work, { handIn, handInAt })) draw();
     };
     // Сначала те, кто ещё не сдал: их куратор ищет глазами.
-    const order = { missing: 0, rework: 1, done: 2 };
-    const names = [...event.participants].sort((a, b) => order[handInOf(event, a)] - order[handInOf(event, b)] || a.localeCompare(b, 'ru'));
+    const order = { missing: 0, rework: 1, late: 2, done: 3 };
+    const names = [...work.assignees].sort((a, b) => order[workStatus(work, a)] - order[workStatus(work, b)] || a.localeCompare(b, 'ru'));
     const body = h('div', { class: 'sheetbody' },
-      h('p', { class: 'help' }, t('{0}. Срок: {1}', [event.title, deadlineFact(event)])),
+      h('p', { class: 'help' }, t('{0}. Срок: {1}', [workTitle(event, work), workDueText(work)])),
+      h('p', { class: 'help' }, [t(workKindName(work.kind)), t(workSpeedName(workSpeed(work.kind))), work.team ? t('командная: сдача отмечается всей команде') : t('личная')].join(', ')),
       h('p', { class: 'handsum' }, t('Сдали: {0}, на доработке: {1}, не сдали: {2}', [summary.done, summary.rework, summary.missing])),
       h('ul', { class: 'handlist' }, names.map((name) => {
-        const status = handInOf(event, name);
+        const own = workStatus(work, name);
+        const status = workDone(own) ? 'done' : own;
         return h('li', { class: `hand-${status}` },
-          h('span', { class: 'who' }, roleText(event, name)),
+          h('span', { class: 'who' }, roleText(event, name), own === 'late' && h('small', { class: 'pastmark' }, t('после срока'))),
           h('div', { class: 'seg', role: 'group', 'aria-label': name },
             ['done', 'rework', 'missing'].map((option) => h('button', {
               type: 'button',
@@ -3934,12 +4073,13 @@ function openHandIn(id) {
       h('div', { class: 'sheethead' }, h('h2', {}, t('Сдача по студентам')), closeButton(dialog)),
       body,
       h('div', { class: 'sheetfoot' },
-        summary.done < summary.total && h('button', { class: 'plain', id: 'handin-all', onclick: () => setStatus(event.participants, 'done') }, t('Все сдали')),
+        summary.done < summary.total && h('button', { class: 'plain', id: 'handin-all', onclick: () => setStatus(work.assignees.filter((name) => !workDone(workStatus(work, name))), 'done') },
+          work.team ? t('Сдано командой') : t('Все сдали')),
         h('div', { class: 'spacer' }),
         h('button', {
-          class: event.deadlineDone ? 'plain' : 'primary',
-          onclick: async () => { if (await setDeadlineDone(event, !event.deadlineDone)) draw(); },
-        }, event.deadlineDone ? t('Вернуть в работу') : t('Закрыть срок'))),
+          class: work.closed ? 'plain' : 'primary',
+          onclick: async () => { if (await saveWork(event, work, { closed: work.closed ? '' : moment() })) draw(); },
+        }, work.closed ? t('Вернуть в работу') : t('Закрыть срок'))),
     );
     body.scrollTop = top;
   };
@@ -3958,7 +4098,26 @@ function debtorTable() {
       h('tbody', {}, people.map((person) => h('tr', {},
         h('td', {}, person.name),
         h('td', {}, String(person.items.length)),
-        h('td', {}, person.items.map(({ event, status }) => (status === 'rework' ? t('{0} (на доработке)', [event.title]) : event.title)).join('; '))))))));
+        h('td', {}, person.items.map(({ event, work, status }) => (status === 'rework' ? t('{0} (на доработке)', [workTitle(event, work)]) : workTitle(event, work))).join('; '))))))));
+}
+
+/** Работы мероприятий и заданий, которые ещё не сдали все: по сроку, просроченные первыми. */
+function workTable() {
+  const now_ = moment();
+  const rows = state.events.filter(isHeld).flatMap((event) => worksOf(event).filter((work) => !work.main && !work.closed && workSummary(work).done < work.assignees.length).map((work) => ({ event, work })))
+    .sort((a, b) => a.work.due.localeCompare(b.work.due));
+  if (!rows.length) return null;
+  return h('section', { class: 'petsection' },
+    h('h3', {}, t('Работы к сдаче: {0}', [rows.length])),
+    h('div', { class: 'tablewrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, [t('Работа'), t('Кто сдаёт'), t('Срок'), t('Сдали')].map((name) => h('th', { scope: 'col' }, name)))),
+      h('tbody', {}, rows.map(({ event, work }) => h('tr', { class: work.due <= now_ ? 'late' : '' },
+        h('td', {}, h('button', { class: 'linkbutton', onclick: () => { $('deadlines').close(); showDetails(event.id); } }, workTitle(event, work))),
+        h('td', {}, work.team ? t('Команда: {0}', [work.assignees.join(', ')]) : work.assignees.join(', ')),
+        h('td', {}, workDueText(work)),
+        h('td', {}, canManage()
+          ? h('button', { class: 'linkbutton', onclick: () => { $('deadlines').close(); openHandIn(event.id, work.id); } }, t('{0} из {1}', [workSummary(work).done, work.assignees.length]))
+          : t('{0} из {1}', [workSummary(work).done, work.assignees.length]))))))));
 }
 
 /** Невыполненные поручения собраний. */
@@ -4012,6 +4171,7 @@ function drawDeadlines() {
   const sections = [
     certificates,
     debtorTable(),
+    workTable(),
     decisionTable(),
     empty && h('p', { class: 'help' }, t('Сроков пока нет. Укажите срок сдачи в задании или мероприятии.')),
     deadlineTable(t('Просрочено'), list.overdue, true),
@@ -4417,12 +4577,16 @@ function portfolioSheet(student) {
     ],
     data.items.length > 0 && [h('h3', {}, t('Участие')), h('table', {},
       h('thead', {}, h('tr', {}, [t('Дата'), t('Вид'), t('Название'), t('Роль'), t('Место'), t('Ответственный')].map((name) => h('th', {}, name)))),
-      h('tbody', {}, data.items.map((item) => h('tr', {}, h('td', {}, shortDate(item.date)), h('td', {}, typeLabel(item.type)), h('td', {}, item.title), h('td', {}, item.role), h('td', {}, item.place), h('td', {}, item.responsible))))),
+      h('tbody', {}, data.items.map((item) => h('tr', {}, h('td', {}, shortDate(item.date)), h('td', {}, itemLabel(item)), h('td', {}, item.title), h('td', {}, item.role), h('td', {}, item.place), h('td', {}, item.responsible))))),
     ],
     h('p', { class: 'stamp' }, t('Сформировано {0}', [fmt(now().iso, { day: 'numeric', month: 'long', year: 'numeric' })])));
 }
 
-const portfolioSummary = (data) => t('Мероприятий: {0}, заданий: {1}, практик: {2}, достижений: {3}.', [data.counts.event, data.counts.task, data.counts.practice, data.awards.length]);
+const portfolioSummary = (data) => t('Мероприятий: {0}, сданных работ: {1}, практик: {2}, достижений: {3}.', [data.counts.event, data.counts.work, data.counts.practice, data.awards.length]);
+/** Вид строки портфолио: у работы — её вид, командная ли и сдана ли после срока. */
+const itemLabel = (item) => (item.type === 'work'
+  ? [t(workKindName(item.kind)), item.team && t('команда'), item.late && t('после срока')].filter(Boolean).join(', ')
+  : typeLabel(item.type));
 
 function openPortfolio(studentId) {
   const dialog = $('portfolio');
@@ -4482,7 +4646,7 @@ function openPortfolio(studentId) {
           data.items.length
             ? h('div', { class: 'tablewrap' }, h('table', {},
               h('thead', {}, h('tr', {}, [t('Дата'), t('Вид'), t('Название'), t('Место'), t('Ответственный')].map((name) => h('th', {}, name)))),
-              h('tbody', {}, data.items.map((item) => h('tr', {}, h('td', {}, shortDate(item.date)), h('td', {}, typeLabel(item.type)), h('td', {}, item.title), h('td', {}, item.place), h('td', {}, item.responsible))))))
+              h('tbody', {}, data.items.map((item) => h('tr', {}, h('td', {}, shortDate(item.date)), h('td', {}, itemLabel(item)), h('td', {}, item.title), h('td', {}, item.place), h('td', {}, item.responsible))))))
             : h('p', { class: 'help' }, t('Пока нет мероприятий, заданий и практик, где студент был отмечен или записан.')))),
       h('div', { class: 'sheetfoot' }, printButtons(() => portfolioSheet(student), () => t('Портфолио {0}.pdf', [student.name]))),
     );
@@ -4507,6 +4671,10 @@ function journalValue(field, value) {
   if (field === 'prepMinutes') return t('{0} мин', [value]);
   if (field === 'equipmentQty') return Object.entries(value).map(([name, n]) => `${name} ×${n}`).join(', ') || '—';
   if (field === 'devices') return value.map(deviceName).join(', ');
+  if (field === 'workKind') return t(workKindName(value));
+  if (field === 'team') return value ? t('да') : t('нет');
+  if (field === 'works') return value.map((work) => t('{0}: {1}, до {2}', [workName(work), work.assignees.join(', '), momentText(work.due)])).join('; ');
+  if (field === 'handIn') return Object.entries(value).map(([name, status]) => `${name}: ${handInLabel(status)}`).join(', ') || '—';
   if (Array.isArray(value)) return value.join(', ');
   return String(value);
 }
@@ -5727,7 +5895,7 @@ function drawGrades() {
       canManage() && h('button', { type: 'button', id: 'gr-past', onclick: openPastWorks }, t('Прошлые работы'))),
     h('div', { class: 'sheetbody' },
       canManage() && inGroup.length > 0 && gradeFlagBar(inGroup),
-      h('p', { class: 'help' }, t('Рейтинг за всё обучение, без сброса по семестрам: учёт с {0}. День на парах +1, прогул −4, опоздание −2, сданное задание +3, несданное в срок −2, мероприятие +5 и ещё +2 за роль, практика +2. Ниже нуля баллы не опускаются.', [shortDay(from)])),
+      h('p', { class: 'help' }, t('Рейтинг за всё обучение, без сброса по семестрам: учёт с {0}. День на парах +1, прогул −4, опоздание −2, работа сдана в срок +3 (долгая, например монтаж, +8), после срока +1, не сдана в срок −2, мероприятие +5 и ещё +2 за роль, практика +2. Ниже нуля баллы не опускаются.', [shortDay(from)])),
       h('p', { class: 'help' }, GRADE_LEVELS.map((level) => t('{0} — от {1}', [gradeName(level.name), level.from])).join(' · ')),
       rows.length
         ? h('div', { class: 'tablewrap' }, h('table', { class: 'gradetable' },
@@ -5751,7 +5919,7 @@ function drawGrades() {
             h('td', { class: 'num' }, String(row.breakdown.day)),
             h('td', { class: 'num' }, String(row.breakdown.absent)),
             h('td', { class: 'num' }, String(row.breakdown.late)),
-            h('td', { class: 'num' }, `${row.breakdown.task}${row.breakdown.taskMissed ? ` / −${row.breakdown.taskMissed}` : ''}`),
+            h('td', { class: 'num' }, `${row.breakdown.task + row.breakdown.taskLate}${row.breakdown.taskMissed ? ` / −${row.breakdown.taskMissed}` : ''}`),
             h('td', { class: 'num' }, String(row.breakdown.event)),
             h('td', { class: 'num' }, String(row.breakdown.practice)),
             h('td', { class: 'num' }, signed(row.breakdown.reward)),
@@ -5769,12 +5937,12 @@ function drawGrades() {
  * в расчёте пары с прогулами по датам и причины ручных баллов.
  */
 
-const CALC_KINDS = ['day', 'absent', 'late', 'task', 'taskMissed', 'event', 'role', 'practice', 'reward', 'conduct'];
+const CALC_KINDS = ['day', 'absent', 'late', 'task', 'taskLate', 'taskMissed', 'event', 'role', 'practice', 'reward', 'conduct'];
 /** Ручные баллы делятся по знаку: плюс — поощрение, минус — за поведение. */
 const calcKind = (item) => (item.kind === 'manual' ? (item.points > 0 ? 'reward' : 'conduct') : item.kind);
 const calcLabel = (kind) => ({
-  day: t('Дни на парах'), absent: t('Прогулы (дни)'), late: t('Опоздания (дни)'), task: t('Задания сданы'),
-  taskMissed: t('Задания не сданы в срок'), event: t('Мероприятия'), role: t('Роли на мероприятиях'), practice: t('Практики'), reward: t('Поощрения'), conduct: t('Поведение'),
+  day: t('Дни на парах'), absent: t('Прогулы (дни)'), late: t('Опоздания (дни)'), task: t('Работы сданы в срок'), taskLate: t('Работы сданы после срока'),
+  taskMissed: t('Работы не сданы в срок'), event: t('Мероприятия'), role: t('Роли на мероприятиях'), practice: t('Практики'), reward: t('Поощрения'), conduct: t('Поведение'),
 }[kind]);
 
 /** Пары дня через запятую: «Монтаж 09:00, Операторское 10:40». */
@@ -5789,8 +5957,9 @@ function calcText(item) {
       t('Прогул за день: {0}', [lessonList(item.lessons, (l) => (l.late ? t(' (пришёл через {0} мин)', [l.late]) : ''))]),
       item.attended?.length ? h('small', { class: 'pastmark' }, t('на других парах был, но за день с прогулом +1 не начисляется')) : null,
     ];
-    case 'task': return [t('Задание «{0}» сдано', [item.title]), past];
-    case 'taskMissed': return [t('Задание «{0}» не сдано в срок', [item.title]), past];
+    case 'task': return [t('Работа «{0}» сдана', [item.title]), past];
+    case 'taskLate': return [t('Работа «{0}» сдана после срока', [item.title]), past];
+    case 'taskMissed': return [t('Работа «{0}» не сдана в срок', [item.title]), past];
     case 'event': return [t('Мероприятие «{0}»', [item.title]), past];
     case 'role': return [item.role ? t('Роль «{0}» на мероприятии «{1}»', [item.role, item.title]) : t('Роль на мероприятии «{0}»', [item.title]), past];
     case 'practice': return [t('Практика «{0}»', [item.title]), past];
@@ -6233,7 +6402,7 @@ function studentFileSheet() {
   const long = (iso) => fmt(iso, { day: 'numeric', month: 'long', year: 'numeric' });
   const a = data.attendance;
   const weekdays = Array.from({ length: 6 }, (_, i) => fmt(addDays('2026-11-02', i), { weekday: 'short' }));
-  const taskState = { done: t('сдано'), open: t('в работе'), rework: t('на доработке'), 'rework-late': t('на доработке, срок прошёл'), missed: t('не сдано, срок прошёл') };
+  const taskState = { done: t('сдано'), late: t('сдано после срока'), open: t('в работе'), rework: t('на доработке'), 'rework-late': t('на доработке, срок прошёл'), missed: t('не сдано, срок прошёл') };
   const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map((name) => h('th', {}, name)))), h('tbody', {}, rows));
   const fact = (label, value) => [h('dt', {}, label), h('dd', {}, value)];
   return h('article', { class: 'paper filepaper' },
@@ -6277,7 +6446,7 @@ function studentFileSheet() {
     h('h3', {}, t('Участие и достижения')),
     data.items.length || data.awards.length
       ? [data.items.length > 0 && table([t('Дата'), t('Вид'), t('Название'), t('Роль')], data.items.map((item) => h('tr', {},
-        h('td', {}, shortDate(item.date)), h('td', {}, typeLabel(item.type)), h('td', {}, item.title, item.past && h('small', { class: 'pastmark' }, t('внесено задним числом'))), h('td', {}, item.past && item.role ? t('с ролью') : item.role)))),
+        h('td', {}, shortDate(item.date)), h('td', {}, itemLabel(item)), h('td', {}, item.title, item.past && h('small', { class: 'pastmark' }, t('внесено задним числом'))), h('td', {}, item.past && item.role ? t('с ролью') : item.role)))),
       data.awards.length > 0 && table([t('Дата'), t('Достижение'), t('Результат')], data.awards.map((item) => h('tr', {},
         h('td', {}, shortDate(item.date)), h('td', {}, item.name), h('td', {}, item.result))))]
       : h('p', { class: 'free' }, t('За период участий и достижений нет.')),

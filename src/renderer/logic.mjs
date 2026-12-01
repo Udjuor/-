@@ -799,6 +799,9 @@ export const JOURNAL_FIELD_LABELS = {
   devices: 'Устройства',
   roles: 'Роли',
   handIn: 'Сдача по студентам',
+  workKind: 'Вид работы',
+  team: 'Командная работа',
+  works: 'Работы',
   decisions: 'Решения и поручения',
 };
 
@@ -951,32 +954,48 @@ function localMoment(iso) {
 
 /* Портфолио студента */
 
-const PORTFOLIO_TYPES = ['event', 'task', 'practice'];
+const PORTFOLIO_TYPES = ['event', 'work', 'practice'];
 
 /**
- * Участие студента в мероприятиях, заданиях и практике плюс достижения, внесённые вручную.
- * Где велась отметка, считается только пришедший; без отметки — по списку участников.
+ * В портфолио — только подтверждённое: мероприятия, где студент отмечен присутствующим (с ролью),
+ * практика по списку участников, сданные работы (задания и материалы мероприятий) и достижения, внесённые вручную.
  */
 export function portfolio({ name, events, attendance, achievements, nowISO, nowTime }) {
   const key = nameKey(name);
   const docOf = new Map(attendance.map((doc) => [doc.eventId, doc]));
-  const items = events
-    .filter((event) => PORTFOLIO_TYPES.includes(event.type) && isHeld(event) && event.date <= nowISO && event.participants.some((p) => nameKey(p) === key))
-    .filter((event) => {
-      if (!hasEnded(event, nowISO, nowTime)) return false;
+  const has = (list) => list.some((p) => nameKey(p) === key);
+  const items = [];
+  for (const event of events) {
+    if (!isHeld(event)) continue;
+    const base = { place: event.place ?? '', responsible: event.responsible ?? '' };
+    if ((event.type === 'event' || event.type === 'practice') && has(event.participants) && event.date <= nowISO && hasEnded(event, nowISO, nowTime)) {
       const doc = docOf.get(event.id);
-      if (!doc) return true;
-      const row = rollCall(event, doc, nowISO, nowTime, events).find((r) => nameKey(r.name) === key);
-      return row && ['present', 'order'].includes(row.status);
-    })
-    .map((event) => ({ id: event.id, date: event.date, type: event.type, title: event.title, role: roleOf(event, name), place: event.place ?? '', responsible: event.responsible ?? '' }))
-    .sort((a, b) => b.date.localeCompare(a.date));
+      const present = event.type === 'practice' && !doc
+        ? true
+        : rollCall(event, doc, nowISO, nowTime, events).some((r) => nameKey(r.name) === key && r.status === 'present');
+      if (present) items.push({ id: event.id, date: event.date, type: event.type, title: event.title, role: roleOf(event, name), ...base });
+    }
+    for (const work of worksOf(event)) {
+      if (!has(work.assignees)) continue;
+      const status = workStatus(work, name);
+      if (!workDone(status)) continue;
+      const at = ownOf(work.handInAt, name);
+      items.push({
+        id: `${event.id}:${work.id}`, date: (at || work.due).slice(0, 10), type: 'work', kind: work.kind, late: status === 'late', team: work.team,
+        title: work.main ? event.title : t2(work.title, event.title), role: roleOf(event, name), ...base,
+      });
+    }
+  }
+  items.sort((a, b) => b.date.localeCompare(a.date));
   const awards = achievements
     .filter((item) => nameKey(item.student) === key)
     .sort((a, b) => b.date.localeCompare(a.date));
   const counts = Object.fromEntries(PORTFOLIO_TYPES.map((type) => [type, items.filter((item) => item.type === type).length]));
   return { items, awards, counts };
 }
+
+/** Название работы мероприятия: «Монтаж концерта — Концерт ко Дню учителя». */
+const t2 = (work, event) => `${work} — ${event}`;
 
 /* Сдача по студентам */
 
@@ -989,6 +1008,137 @@ export function handInOf(event, name) {
   return 'missing';
 }
 
+/* Работы: что сдают студенты по заданиям и мероприятиям */
+
+/**
+ * Скорость работы задаёт срок по умолчанию и баллы. Срок считается от окончания события:
+ * к мероприятию — к его началу; оперативная — 24 часа; обычная — 3 дня; долгая — 14 дней с черновиком на 7-й.
+ */
+export const WORK_SPEEDS = [
+  ['prep', 'К мероприятию'],
+  ['quick', 'Оперативная'],
+  ['normal', 'Обычная'],
+  ['long', 'Долгая'],
+];
+
+/** Виды работ: id, название, скорость, слова в ролях, по которым работа подсказывается. */
+export const WORK_KINDS = [
+  ['script', 'Сценарий', 'prep', ''],
+  ['poster', 'Афиша', 'prep', 'дизайн|афиш'],
+  ['announce', 'Анонс', 'prep', ''],
+  ['shotlist', 'План съёмки', 'prep', ''],
+  ['photoPick', 'Фотоотбор', 'quick', 'фото'],
+  ['stories', 'Сторис', 'quick', 'smm|смм|соцсет|сторис'],
+  ['reels', 'Рилс', 'quick', 'smm|смм|рилс|reels'],
+  ['news', 'Новость или пост', 'quick', 'корресп|журналист|текст|пресс|новост'],
+  ['photoEdit', 'Обработка фото', 'normal', 'фото'],
+  ['clip', 'Короткий ролик', 'normal', ''],
+  ['press', 'Пресс-релиз', 'normal', ''],
+  ['concertEdit', 'Монтаж концерта', 'long', ''],
+  ['podcastEdit', 'Монтаж подкаста', 'long', 'подкаст'],
+  ['filmEdit', 'Монтаж фильма', 'long', ''],
+  ['videoEdit', 'Монтаж ролика', 'long', 'опер|видео|камер|съём|съем|монтаж'],
+  ['other', 'Другая работа', 'normal', ''],
+];
+export const WORK_KIND_IDS = WORK_KINDS.map(([id]) => id);
+const kindRow = (kind) => WORK_KINDS.find(([id]) => id === kind) ?? WORK_KINDS.at(-1);
+export const workKindName = (kind) => kindRow(kind)[1];
+export const workSpeed = (kind) => kindRow(kind)[2];
+export const workSpeedName = (speed) => (WORK_SPEEDS.find(([id]) => id === speed) ?? WORK_SPEEDS[2])[1];
+
+/** Баллы за сданную в срок работу по скорости. Сдал после срока — WORK_LATE_POINTS, без минуса. */
+export const WORK_POINTS = { prep: 3, quick: 3, normal: 3, long: 8 };
+export const WORK_LATE_POINTS = 1;
+
+/** Срок по умолчанию для вида работы: от начала или окончания события. Долгой — ещё черновик. */
+export function defaultDue(kind, event) {
+  const end = event.end || event.start || '18:00';
+  switch (workSpeed(kind)) {
+    case 'prep': return { due: `${event.date}T${event.start || '09:00'}`, draft: '' };
+    case 'quick': return { due: `${addDays(event.date, 1)}T${end}`, draft: '' };
+    case 'long': return { due: `${addDays(event.date, 14)}T18:00`, draft: `${addDays(event.date, 7)}T18:00` };
+    default: return { due: `${addDays(event.date, 3)}T18:00`, draft: '' };
+  }
+}
+
+/**
+ * Все работы события. У задания со сроком основная работа — само задание (id 'main'): его срок, вид,
+ * личная или командная сдача. Остальные — event.works: у мероприятия подготовка и материалы после него.
+ */
+export function worksOf(event) {
+  const list = [];
+  if (event.type === 'task' && event.deadline) {
+    list.push({
+      id: 'main', main: true, kind: event.workKind || 'other', title: event.title, assignees: event.participants, team: event.team === true,
+      due: event.deadline, draft: '', handIn: event.handIn ?? {}, handInAt: event.handInAt ?? {}, closed: event.deadlineDone || '',
+    });
+  }
+  for (const work of event.works ?? []) {
+    list.push({ ...work, main: false, title: work.title || workKindName(work.kind), assignees: work.assignees ?? [], handIn: work.handIn ?? {}, handInAt: work.handInAt ?? {}, closed: work.closed || '' });
+  }
+  return list;
+}
+
+const ownOf = (map, name) => {
+  const key = nameKey(name);
+  for (const [who, value] of Object.entries(map ?? {})) if (nameKey(who) === key) return value;
+  return undefined;
+};
+
+/** Сдача работы одним студентом: done — в срок, late — после срока, rework — на доработке, missing — не сдал. */
+export function workStatus(work, name) {
+  const status = ownOf(work.handIn, name) ?? 'missing';
+  if (status !== 'done') return status;
+  const at = ownOf(work.handInAt, name);
+  return at && at > work.due ? 'late' : 'done';
+}
+
+export const workDone = (status) => status === 'done' || status === 'late';
+
+/** Сколько исполнителей сдали, на доработке и не сдали. */
+export function workSummary(work) {
+  const summary = { done: 0, rework: 0, missing: 0, total: work.assignees.length };
+  for (const name of work.assignees) {
+    const status = workStatus(work, name);
+    summary[workDone(status) ? 'done' : status] += 1;
+  }
+  return summary;
+}
+
+/**
+ * Работы по ролям: для каждой роли — виды, в словах которых она встречается.
+ * Одинаковый вид у нескольких студентов — одна командная работа. Уже добавленные виды не повторяются.
+ */
+export function suggestWorks(event) {
+  const have = new Set((event.works ?? []).map((work) => work.kind));
+  const byKind = new Map();
+  for (const [name, role] of Object.entries(event.roles ?? {})) {
+    const text = String(role).toLowerCase().replaceAll('ё', 'е');
+    for (const [id, , speed, words] of WORK_KINDS) {
+      if (!words || speed === 'prep' || have.has(id) || !new RegExp(words.replaceAll('ё', 'е')).test(text)) continue;
+      if (!byKind.has(id)) byKind.set(id, []);
+      byKind.get(id).push(name);
+    }
+  }
+  return [...byKind].map(([kind, assignees]) => ({ kind, assignees, team: assignees.length > 1, ...defaultDue(kind, event) }));
+}
+
+/** Что напомнить в бегущей строке по работам мероприятий: срок сегодня-завтра или просрочено до трёх дней. */
+export function workAlerts(events, moment) {
+  const oldest = `${addDays(moment.slice(0, 10), -3)}T00:00`;
+  const soon = `${addDays(moment.slice(0, 10), 1)}T23:59`;
+  const alerts = [];
+  for (const event of events) {
+    if (!isHeld(event)) continue;
+    for (const work of worksOf(event)) {
+      if (work.main || work.closed || work.due < oldest || work.due > soon) continue;
+      const waiting = work.assignees.filter((name) => !workDone(workStatus(work, name)));
+      if (waiting.length) alerts.push({ event, work, waiting, late: work.due <= moment });
+    }
+  }
+  return alerts.sort((a, b) => Number(b.late) - Number(a.late) || a.work.due.localeCompare(b.work.due));
+}
+
 /** Сколько участников сдали, на доработке и не сдали. */
 export function handInSummary(event) {
   const summary = { done: 0, rework: 0, missing: 0, total: event.participants.length };
@@ -997,20 +1147,24 @@ export function handInSummary(event) {
 }
 
 
-/** Должники: студенты, у которых срок задания прошёл, а работа не сдана. Больше долгов — выше в списке. */
+/** Должники: студенты, у которых срок работы прошёл, а она не сдана. Больше долгов — выше в списке. */
 export function debtors(events, moment) {
   const people = new Map();
   for (const event of events) {
-    if (event.type !== 'task' || !event.deadline || !isHeld(event) || event.deadlineDone || event.deadline > moment) continue;
-    for (const name of event.participants) {
-      if (handInOf(event, name) === 'done') continue;
-      const key = nameKey(name);
-      if (!people.has(key)) people.set(key, { name, items: [] });
-      people.get(key).items.push({ event, status: handInOf(event, name) });
+    if (!isHeld(event)) continue;
+    for (const work of worksOf(event)) {
+      if (work.closed || work.due > moment) continue;
+      for (const name of work.assignees) {
+        const status = workStatus(work, name);
+        if (workDone(status)) continue;
+        const key = nameKey(name);
+        if (!people.has(key)) people.set(key, { name, items: [] });
+        people.get(key).items.push({ event, work, status });
+      }
     }
   }
   return [...people.values()]
-    .map((person) => ({ ...person, items: person.items.sort((a, b) => a.event.deadline.localeCompare(b.event.deadline)) }))
+    .map((person) => ({ ...person, items: person.items.sort((a, b) => a.work.due.localeCompare(b.work.due)) }))
     .sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name, 'ru'));
 }
 
@@ -1306,7 +1460,7 @@ export function yearChronicle({ events, attendance, students, groups, achievemen
 /* Грейд студента: баллы за семестр и звание */
 
 /** Баллы. День считается целиком: прогул в этот день −4, опоздание −2 (и +1 за то, что пришёл), иначе +1. */
-export const GRADE_POINTS = { day: 1, absent: -4, late: -2, task: 3, taskMissed: -2, event: 5, role: 2, practice: 2 };
+export const GRADE_POINTS = { day: 1, absent: -4, late: -2, task: 3, taskLate: 1, taskMissed: -2, event: 5, role: 2, practice: 2 };
 /**
  * Рейтинг — один непрерывный счёт с первого курса до выпуска, без сброса по семестрам.
  * Учёт в Kerdiis начат 1 сентября 2026 года: с этой даты считаются все курсы.
@@ -1417,16 +1571,21 @@ export function gradeReport({ events, attendance, students, groups, from, to, no
       for (const name of event.participants) add(name, event.date, 'practice', GRADE_POINTS.practice, { title: event.title });
     }
   }
-  // Задания со сдачей по студентам: сдал — плюс, срок прошёл, а не сдал — минус.
+  // Работы (задания и материалы мероприятий): сдал в срок — по скорости работы, после срока — +1,
+  // срок прошёл, а не сдал — минус. День начисления — срок работы.
   const moment = `${nowISO}T${nowTime}`;
   for (const event of events) {
-    if (event.type !== 'task' || !event.deadline || !isHeld(event)) continue;
-    const date = event.deadline.slice(0, 10);
-    if (date < from || date > until) continue;
-    for (const name of event.participants) {
-      const status = handInOf(event, name);
-      if (status === 'done') add(name, date, 'task', GRADE_POINTS.task, { title: event.title });
-      else if (event.deadline <= moment) add(name, date, 'taskMissed', GRADE_POINTS.taskMissed, { title: event.title });
+    if (!isHeld(event)) continue;
+    for (const work of worksOf(event)) {
+      const date = work.due.slice(0, 10);
+      if (date < from || date > until) continue;
+      const title = work.main ? event.title : t2(work.title, event.title);
+      for (const name of work.assignees) {
+        const status = workStatus(work, name);
+        if (status === 'done') add(name, date, 'task', WORK_POINTS[workSpeed(work.kind)], { title });
+        else if (status === 'late') add(name, date, 'taskLate', GRADE_POINTS.taskLate, { title });
+        else if (work.due <= moment) add(name, date, 'taskMissed', GRADE_POINTS.taskMissed, { title });
+      }
     }
   }
 
@@ -1507,13 +1666,14 @@ export function studentFile({ student, events, attendance, students, groups, ach
 
   const moment = `${nowISO}T${nowTime}`;
   const tasks = events
-    .filter((event) => event.type === 'task' && event.deadline && isHeld(event) && event.deadline.slice(0, 10) >= from && event.deadline.slice(0, 10) <= to
-      && event.participants.some((name) => nameKey(name) === key))
-    .map((event) => {
-      const own = handInOf(event, student.name);
-      const state = own === 'done' ? 'done' : event.deadline <= moment ? (own === 'rework' ? 'rework-late' : 'missed') : (own === 'rework' ? 'rework' : 'open');
-      return { title: event.title, deadline: event.deadline, state };
-    })
+    .filter((event) => isHeld(event))
+    .flatMap((event) => worksOf(event)
+      .filter((work) => work.due.slice(0, 10) >= from && work.due.slice(0, 10) <= to && work.assignees.some((name) => nameKey(name) === key))
+      .map((work) => {
+        const own = workStatus(work, student.name);
+        const state = own === 'done' || own === 'late' ? own : work.due <= moment ? (own === 'rework' ? 'rework-late' : 'missed') : (own === 'rework' ? 'rework' : 'open');
+        return { title: work.main ? event.title : t2(work.title, event.title), deadline: work.due, state, kind: work.kind };
+      }))
     .concat(pastWorks
       .filter((work) => work.work === 'task' && work.date >= from && work.date <= to)
       .flatMap((work) => pastWorkChanges(work).filter((c) => nameKey(c.name) === key && c.kind !== 'role')

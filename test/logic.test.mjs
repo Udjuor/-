@@ -587,7 +587,9 @@ test('ранний сигнал: пропуски подряд, частые п�
 test('портфолио: где был, где по приказу, и достижения', () => {
   const events = [
     { id: 'e1', type: 'event', title: 'Концерт хора', date: '2026-10-20', start: '17:00', end: '19:00', place: 'Актовый зал', participants: ['Иванов', 'Петрова'] },
-    { id: 'e2', type: 'task', title: 'Фотосъёмка выставки', date: '2026-10-25', start: '12:00', end: '14:00', participants: ['Иванов'] },
+    { id: 'e2', type: 'task', title: 'Фотосъёмка выставки', date: '2026-10-25', start: '12:00', end: '14:00', participants: ['Иванов'], deadline: '2026-10-28T18:00', handIn: { 'Иванов': 'done' } },
+    { id: 'e6', type: 'task', title: 'Не сдал', date: '2026-10-25', start: '12:00', end: '14:00', participants: ['Иванов'], deadline: '2026-10-28T18:00' },
+    { id: 'e7', type: 'event', title: 'Без переклички', date: '2026-10-21', start: '17:00', end: '19:00', participants: ['Иванов'] },
     { id: 'e3', type: 'practice', title: 'Практика в музее', date: '2026-11-02', start: '09:00', end: '15:00', participants: ['Иванов'] },
     { id: 'e4', type: 'lesson', title: 'Пара', date: '2026-11-03', start: '09:00', end: '10:30', participants: ['Иванов'] },
     { id: 'e5', type: 'event', title: 'Будущий концерт', date: '2026-12-01', start: '17:00', end: '19:00', participants: ['Иванов'] },
@@ -595,9 +597,9 @@ test('портфолио: где был, где по приказу, и дост
   const attendance = [{ eventId: 'e3', marks: { 'Иванов': { status: 'absent' } } }, { eventId: 'e1', marks: { 'Иванов': { status: 'present' } } }];
   const achievements = [{ name: 'Конкурс «Объектив»', student: 'Иванов', date: '2026-10-30', result: 'Диплом I степени' }, { name: 'Чужое', student: 'Петрова', date: '2026-10-30', result: '' }];
   const p = L.portfolio({ name: 'иванов', events, attendance, achievements, nowISO: '2026-11-10', nowTime: '12:00' });
-  assert.deepEqual(p.items.map((i) => i.title), ['Фотосъёмка выставки', 'Концерт хора'], 'практику пропустил, пары и будущее не входят');
+  assert.deepEqual(p.items.map((i) => i.title), ['Фотосъёмка выставки', 'Концерт хора'], 'практику пропустил, пары, будущее, несданное и мероприятие без отметки не входят');
   assert.deepEqual(p.awards.map((a) => a.result), ['Диплом I степени']);
-  assert.deepEqual(p.counts, { event: 1, task: 1, practice: 0 });
+  assert.deepEqual(p.counts, { event: 1, work: 1, practice: 0 });
 });
 
 test('многодневная практика: начало, конец и номер дня', () => {
@@ -676,7 +678,8 @@ test('роль студента видна в событии и в портфо�
   assert.equal(L.hasRoles({ type: 'meeting' }), false);
   assert.equal(L.roleOf(event, 'иванов петр'), 'Оператор');
   assert.equal(L.roleOf(event, 'Петрова'), '');
-  const p = L.portfolio({ name: 'Иванов Пётр', events: [event], attendance: [], achievements: [], nowISO: '2026-11-10', nowTime: '12:00' });
+  const attendance = [{ eventId: 'r1', marks: { 'Иванов Пётр': { status: 'present' } } }];
+  const p = L.portfolio({ name: 'Иванов Пётр', events: [event], attendance, achievements: [], nowISO: '2026-11-10', nowTime: '12:00' });
   assert.equal(p.items[0].role, 'Оператор');
 });
 
@@ -867,7 +870,7 @@ test('личное дело: посещаемость, опоздания, сп�
   assert.equal(file.certificates, 1);
   assert.deepEqual(file.tasks.map((task) => [task.title, task.state]), [['Монтаж', 'rework-late']]);
   assert.ok(file.grade && file.grade.level);
-  assert.deepEqual(file.items.map((item) => [item.title, item.role]), [['Концерт', 'Ведущий'], ['Монтаж', '']]);
+  assert.deepEqual(file.items.map((item) => [item.title, item.role]), [['Концерт', 'Ведущий']], 'работа на доработке в портфолио не входит');
   assert.deepEqual(file.awards.map((item) => item.name), ['Олимпиада']);
   assert.equal(file.to, '2026-11-10', 'период — до сегодняшнего дня');
 });
@@ -1084,4 +1087,43 @@ test('справки по периодам болезни: подряд — од
     ['2026-11-10', '2026-11-10', 1],
   ], 'пришёл 4-го — новый период; принятая справка 9-го тоже разделяет');
   assert.equal(anya.classes.length, 4);
+});
+
+test('работы мероприятия: сроки по виду, подсказка по ролям, сдача в срок и после, грейд, должники и портфолио', () => {
+  const concert = { id: 'c1', type: 'event', title: 'Концерт', date: '2026-11-02', start: '17:00', end: '19:00', participants: ['Аня', 'Боря', 'Вера'],
+    roles: { 'Аня': 'Фотограф', 'Боря': 'Оператор', 'Вера': 'SMM' } };
+  assert.deepEqual(L.defaultDue('photoPick', concert), { due: '2026-11-03T19:00', draft: '' }, 'оперативная — 24 часа после окончания');
+  assert.deepEqual(L.defaultDue('concertEdit', concert), { due: '2026-11-16T18:00', draft: '2026-11-09T18:00' }, 'долгая — 14 дней, черновик на 7-й');
+  assert.equal(L.defaultDue('script', concert).due, '2026-11-02T17:00', 'подготовка — к началу');
+  assert.deepEqual(L.suggestWorks(concert).map((w) => [w.kind, w.assignees.join(','), w.team]),
+    [['photoPick', 'Аня', false], ['photoEdit', 'Аня', false], ['videoEdit', 'Боря', false], ['stories', 'Вера', false], ['reels', 'Вера', false]]);
+  const two = { ...concert, roles: { 'Аня': 'Фотограф', 'Боря': 'фотограф' }, works: [{ kind: 'photoEdit' }] };
+  assert.deepEqual(L.suggestWorks(two).map((w) => [w.kind, w.assignees.join(','), w.team]), [['photoPick', 'Аня,Боря', true]], 'один вид у нескольких — команда; добавленные не повторяются');
+  concert.works = [
+    { id: 'w1', kind: 'photoPick', title: '', assignees: ['Аня'], team: false, due: '2026-11-03T19:00', handIn: { 'Аня': 'done' }, handInAt: { 'Аня': '2026-11-03T10:00' } },
+    { id: 'w2', kind: 'concertEdit', title: '', assignees: ['Боря', 'Вера'], team: true, due: '2026-11-16T18:00', handIn: { 'Боря': 'done', 'Вера': 'done' }, handInAt: { 'Боря': '2026-11-17T09:00', 'Вера': '2026-11-15T09:00' } },
+    { id: 'w3', kind: 'reels', title: 'Рилс в группу', assignees: ['Вера'], team: false, due: '2026-11-03T19:00', handIn: {} },
+  ];
+  const works = L.worksOf(concert);
+  assert.equal(L.workStatus(works[0], 'аня'), 'done');
+  assert.equal(L.workStatus(works[1], 'Боря'), 'late', 'после срока');
+  assert.equal(L.workStatus(works[2], 'Вера'), 'missing');
+  assert.deepEqual(L.workSummary(works[1]), { done: 2, rework: 0, missing: 0, total: 2 });
+  const students = ['Аня', 'Боря', 'Вера'].map((name) => ({ name, groupId: 'g' }));
+  const groups = [{ id: 'g', name: 'ИС-21' }];
+  const grade = L.gradeReport({ events: [concert], attendance: [], students, groups, from: '2026-09-01', to: '2026-11-30', nowISO: '2026-11-20', nowTime: '12:00' });
+  const pts = (name) => grade.find((row) => row.name === name).points;
+  assert.equal(pts('Аня'), 3, 'оперативная в срок +3');
+  assert.equal(pts('Боря'), 1, 'долгая после срока +1');
+  assert.equal(pts('Вера'), 8, 'долгая в срок +8, несданный рилс −2 и ниже нуля не опускается: 0 − 2 → 0, потом +8');
+  const debt = L.debtors([concert], '2026-11-20T12:00');
+  assert.deepEqual(debt.map((p) => [p.name, p.items.map((i) => i.work.id)]), [['Вера', ['w3']]]);
+  assert.deepEqual(L.workAlerts([concert], '2026-11-03T20:00').map((a) => [a.work.id, a.late, a.waiting]), [['w3', true, ['Вера']]]);
+  const pf = L.portfolio({ name: 'Вера', events: [concert], attendance: [], achievements: [], nowISO: '2026-11-20', nowTime: '12:00' });
+  assert.deepEqual(pf.items.map((i) => [i.type, i.kind, i.title, i.team, i.role]), [['work', 'concertEdit', 'Монтаж концерта — Концерт', true, 'SMM']], 'только сданное; мероприятие без отметки не входит');
+  // Задание: вид работы и командная сдача; основная работа — само задание.
+  const task = { id: 't', type: 'task', title: 'Ролик', date: '2026-11-02', start: '10:00', end: '11:00', participants: ['Аня'], deadline: '2026-11-10T18:00', workKind: 'videoEdit', team: true, handIn: { 'Аня': 'done' } };
+  assert.deepEqual(L.worksOf(task).map((w) => [w.id, w.kind, w.team, w.main]), [['main', 'videoEdit', true, true]]);
+  const taskGrade = L.gradeReport({ events: [task], attendance: [], students, groups, from: '2026-09-01', to: '2026-11-30', nowISO: '2026-11-20', nowTime: '12:00' });
+  assert.equal(taskGrade.find((row) => row.name === 'Аня').points, 8, 'монтаж ролика — долгая работа');
 });

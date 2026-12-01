@@ -956,6 +956,15 @@ td.heat-4 { background: rgb(218 54 51 / .55); }
 /* Заявки студентов, поручения собраний, сдача по студентам */
 .decisionlist, .handlist, .decisionedit { margin: .4rem 0 0; padding: 0; list-style: none; display: grid; gap: .4rem; }
 .decisionlist li { display: grid; gap: .1rem; }
+.group ul.worklist { columns: auto; margin: .4rem 0 .6rem; padding: 0; list-style: none; display: grid; gap: .5rem; }
+.worklist li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: .55rem .75rem; border: 1px solid var(--border); border-radius: 8px; }
+.worklist li.late { border-color: var(--danger-emphasis); }
+.worklist li > div:first-child { display: grid; gap: .1rem; min-width: 0; }
+.worklist strong { font-size: 1rem; }
+.worklist .help { margin: 0; }
+.worklist .targets { flex: none; margin: 0; }
+.works .workform { display: grid; gap: .6rem; }
+.works .workform fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .25rem; }
 .decisionlist li.done span:not(.help) { color: var(--fg-muted); text-decoration: line-through; }
 .decisionlist .help { margin: 0 0 0 2.5rem; }
 .decisionedit li { display: grid; grid-template-columns: minmax(0, 1fr) 13rem 11rem auto; gap: .5rem; align-items: center; }

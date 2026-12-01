@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { LANGUAGES, language, locale, setLanguage, t, tp } from '../src/renderer/i18n.mjs';
 import { PET_COATS, PRIZES } from '../src/renderer/pet.mjs';
-import { ABSENCE_REASONS, EVENT_TYPES, JOURNAL_ACTIONS, CANCEL_REASONS, JOURNAL_FIELD_LABELS, OWN_CAMERA, statusName } from '../src/renderer/logic.mjs';
+import { ABSENCE_REASONS, EVENT_TYPES, WORK_KINDS, WORK_SPEEDS, JOURNAL_ACTIONS, CANCEL_REASONS, JOURNAL_FIELD_LABELS, OWN_CAMERA, statusName } from '../src/renderer/logic.mjs';
 
 const read = (file) => fs.readFileSync(new URL(`../src/renderer/${file}`, import.meta.url), 'utf8');
 const app = read('app.js');
@@ -15,7 +15,7 @@ const usedKeys = () => {
   const body = page.replace(/<head>.*?<\/head>/gs, '');
   for (const m of body.matchAll(/>([^<>]*[А-Яа-яЁё][^<>]*)</g)) keys.add(m[1].trim());
   for (const m of body.matchAll(/aria-label="([^"]*[А-Яа-яЁё][^"]*)"/g)) keys.add(m[1]);
-  for (const [, label] of [...EVENT_TYPES, ...ABSENCE_REASONS]) keys.add(label);
+  for (const [, label] of [...EVENT_TYPES, ...ABSENCE_REASONS, ...WORK_KINDS, ...WORK_SPEEDS]) keys.add(label);
   for (const status of ['present', 'late', 'sick', 'order', 'excused', 'absent', 'pending']) keys.add(statusName(status));
   keys.add(OWN_CAMERA);
   for (const prize of PRIZES) keys.add(prize.name);

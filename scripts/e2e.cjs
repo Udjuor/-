@@ -1184,8 +1184,14 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await page.click('[data-for=f-deadline] button:has-text("3 дня")');
   assert.equal(await page.inputValue('#f-deadline'), `${day(3)}T18:00`);
   await page.fill('#f-deadline', `${day(0)}T08:00`);
+  // Вид работы и командная сдача: задание — одна работа, которую сдаёт каждый сам или команда.
+  assert.equal(await page.isVisible('#f-workkind'), true);
+  await page.selectOption('#f-workkind', 'poster');
+  await page.check('#f-team');
   await page.click('#form .sheetfoot .primary');
   await page.waitForSelector('.deadlinestrip .deadlinechip.overdue:has-text("Сдача макета афиши")');
+  const posterTask = (await page.evaluate(() => window.calendar.list())).value.find((e) => e.title === 'Сдача макета афиши');
+  assert.deepEqual([posterTask.workKind, posterTask.team], ['poster', true]);
   assert.equal(await page.textContent('#deadline-count.late'), '1');
   await page.waitForSelector('#ticker .notice-red:has-text("Просрочено: Сдача макета афиши")');
   await shot('deadline-day');
@@ -1469,13 +1475,56 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1920, height: 1080 });
 
+  // Работы мероприятия: подсказка по ролям, сдача с моментом, бегущая строка, должники и портфолио.
+  const mothers = await teacherStore.save({
+    title: 'Концерт ко Дню матери', type: 'event', date: day(-1), start: '17:00', end: '19:00', place: 'Актовый зал',
+    participants: ['Тестов Ученик30'], roles: { 'Тестов Ученик30': 'Фотограф' }, devices: ['00000000-0000-4000-8000-000000000000'],
+    works: [{ kind: 'reels', assignees: ['Тестов Ученик30'], due: `${day(0)}T23:00` }],
+  });
+  await teacherStore.saveMark(mothers.id, 'Тестов Ученик30', 'present', { at: new Date(`${day(-1)}T17:00`).toISOString() });
+  await teacher.syncWith('127.0.0.1:47800');
+  await page.waitForSelector('#ticker .notice-yellow:has-text("Рилс — Концерт ко Дню матери — сдать до"):has-text("Тестов Ученик30")', { state: 'attached', timeout: 15000 });
+  await page.click('#open-deadlines');
+  await page.waitForSelector('#deadlines h3:has-text("Работы к сдаче: 1")');
+  await page.click('#deadlines .linkbutton:has-text("Рилс — Концерт ко Дню матери")');
+  await page.waitForSelector('#details[open] #works h3:has-text("Работы: 1")');
+  assert.match(await page.getAttribute('#suggest-works', 'title'), /Фотоотбор: Тестов Ученик30/);
+  await page.click('#suggest-works');
+  await page.waitForSelector('#details[open] #works h3:has-text("Работы: 3")');
+  assert.match(await page.textContent('#works li:has-text("Фотоотбор")'), /Оперативная, личная[\s\S]*Сдали 0 из 1/);
+  assert.match(await page.textContent('#works li:has-text("Обработка фото")'), /Обычная/);
+  await shot('works');
+  await page.click('#works li:has-text("Фотоотбор") [data-handin]');
+  await page.waitForSelector('#handin[open] .handlist li.hand-missing:has-text("Тестов Ученик30")');
+  await page.click('#handin li:has-text("Тестов Ученик30") button[data-status=done]');
+  await page.waitForSelector('#handin .handsum:has-text("Сдали: 1, на доработке: 0, не сдали: 0")');
+  await page.click('#handin [aria-label=Закрыть]');
+  const pick = (await page.evaluate(() => window.calendar.list())).value.find((e) => e.id === mothers.id).works.find((w) => w.kind === 'photoPick');
+  assert.equal(pick.handIn['Тестов Ученик30'], 'done');
+  assert.match(pick.handInAt['Тестов Ученик30'], /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, 'момент сдачи записан');
+  // Работа вручную: вид задаёт срок, исполнители — из участников.
+  await page.click('#open-deadlines');
+  await page.click('#deadlines .linkbutton:has-text("Рилс — Концерт ко Дню матери")');
+  await page.click('#add-work');
+  await page.selectOption('#w-kind', 'concertEdit');
+  assert.equal(await page.inputValue('#w-due'), `${day(13)}T18:00`, 'долгая — 14 дней от мероприятия');
+  assert.equal(await page.inputValue('#w-draft'), `${day(6)}T18:00`);
+  await page.check('#w-team');
+  await page.click('#w-save');
+  await page.waitForSelector('#details[open] #works h3:has-text("Работы: 4")');
+  assert.match(await page.textContent('#works li:has-text("Монтаж концерта")'), /Долгая, командная[\s\S]*черновик к/);
+  await page.click('#details [aria-label=Закрыть]');
+  await until(async () => (await teacherStore.list()).some((e) => e.id === mothers.id && e.works?.length === 4), 'работы на другом устройстве');
+
   // Ранний сигнал: три пропуска без причины подряд.
   for (const offset of [-3, -2, -1]) {
     const skipped = await teacherStore.save({ title: `Пара без Ученика30 ${offset}`, type: 'lesson', date: day(offset), start: '15:00', end: '16:30', participants: ['Тестов Ученик30', 'Тестов Ученик31'], devices: ['00000000-0000-4000-8000-000000000000'] });
     await teacherStore.saveMark(skipped.id, 'Тестов Ученик31', 'present', { at: new Date(`${day(offset)}T15:00`).toISOString() });
   }
   // Портфолио: прошедший концерт со студентом.
-  await teacherStore.save({ title: 'Концерт хора', type: 'event', date: day(-1), start: '17:00', end: '19:00', place: 'Актовый зал', participants: ['Тестов Ученик30'], devices: ['00000000-0000-4000-8000-000000000000'] });
+  const choir = await teacherStore.save({ title: 'Концерт хора', type: 'event', date: day(-1), start: '17:00', end: '19:00', place: 'Актовый зал', participants: ['Тестов Ученик30'], devices: ['00000000-0000-4000-8000-000000000000'] });
+  // В портфолио мероприятие попадает по отметке «присутствовал».
+  await teacherStore.saveMark(choir.id, 'Тестов Ученик30', 'present', { at: new Date(`${day(-1)}T17:00`).toISOString() });
   await teacher.syncWith('127.0.0.1:47800');
   await page.waitForSelector('#open-signals:not([hidden]) #signal-count:not([hidden])', { timeout: 15000 });
   await page.click('#open-signals');
@@ -1485,6 +1534,9 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await shot('signals');
   await signal.locator('text=Портфолио').click();
   await page.waitForSelector('#portfolio[open]:has-text("Концерт хора")');
+  // В портфолио — сданная работа с видом и ролью; несданный рилс не попадает.
+  assert.match(await page.textContent('#portfolio'), /Фотоотбор[\s\S]*Фотоотбор — Концерт ко Дню матери/);
+  assert.equal(await page.locator('#portfolio td:has-text("Рилс — Концерт ко Дню матери")').count(), 0);
   await page.fill('#pf-title', 'Конкурс «Объектив»');
   await page.fill('#pf-result', 'Диплом I степени');
   await page.click('#portfolio .portfolioadd button[type=submit]');

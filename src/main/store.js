@@ -64,6 +64,44 @@ function cleanHandIn(value, participants) {
   return handIn;
 }
 
+/** Когда сдана работа: имя → момент. Только у тех, кто сдал. */
+function cleanHandInAt(value, handIn) {
+  const at = {};
+  for (const [name, when] of Object.entries(value && typeof value === 'object' ? value : {})) {
+    if (handIn[name] === 'done' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when)) at[name] = when;
+  }
+  return at;
+}
+
+/** Виды работ — как WORK_KINDS в logic.mjs. Незнакомый вид из будущей версии становится «другой работой». */
+const WORK_KINDS = new Set(['script', 'poster', 'announce', 'shotlist', 'photoPick', 'stories', 'reels', 'news', 'photoEdit', 'clip', 'press',
+  'concertEdit', 'podcastEdit', 'filmEdit', 'videoEdit', 'other']);
+
+/**
+ * Работы задания или мероприятия: вид, название, исполнители (из участников), личная или командная,
+ * срок и черновик, сдача по исполнителям с моментом сдачи, отметка «срок закрыт».
+ */
+function cleanWorks(value, participants) {
+  const listed = new Set(participants);
+  return (Array.isArray(value) ? value : []).slice(0, 40).map((item) => {
+    const assignees = cleanList(item?.assignees).filter((name) => listed.has(name));
+    const handIn = cleanHandIn(item?.handIn, assignees);
+    const due = MOMENT_RE.test(item?.due ?? '') ? item.due : '';
+    return {
+      id: ID_RE.test(item?.id ?? '') ? item.id : crypto.randomUUID(),
+      kind: WORK_KINDS.has(item?.kind) ? item.kind : 'other',
+      title: String(item?.title ?? '').trim().slice(0, 120),
+      assignees,
+      team: item?.team === true,
+      due,
+      draft: due && MOMENT_RE.test(item?.draft ?? '') && item.draft < due ? item.draft : '',
+      handIn,
+      handInAt: cleanHandInAt(item?.handInAt, handIn),
+      closed: MOMENT_RE.test(item?.closed ?? '') ? item.closed : '',
+    };
+  }).filter((work) => work.due && work.assignees.length);
+}
+
 /** Решения и поручения собрания: что сделать, кто отвечает, к какому сроку, выполнено ли. */
 function cleanDecisions(value) {
   return (Array.isArray(value) ? value : []).slice(0, 50).map((item) => ({
@@ -126,6 +164,16 @@ function normalizeEvent(raw) {
   event.deadlineDone = event.deadline && MOMENT_RE.test(raw.deadlineDone ?? '') ? raw.deadlineDone : '';
   // Сдача по студентам — у заданий. Материалы мероприятия сдаются целиком, отметкой «Сдано».
   event.handIn = event.deadline && event.type === 'task' ? cleanHandIn(raw.handIn, event.participants) : {};
+  event.handInAt = cleanHandInAt(raw.handInAt, event.handIn);
+  // Задание: вид работы и командная сдача (одна сдача на всех исполнителей).
+  event.workKind = event.type === 'task' && WORK_KINDS.has(raw.workKind) ? raw.workKind : '';
+  event.team = event.type === 'task' && raw.team === true;
+  if (!event.workKind) delete event.workKind;
+  if (!event.team) delete event.team;
+  if (!Object.keys(event.handInAt).length) delete event.handInAt;
+  // Работы: у мероприятия — подготовка и материалы после него, у задания — дополнительные этапы.
+  event.works = event.type === 'task' || event.type === 'event' ? cleanWorks(raw.works, event.participants) : [];
+  if (!event.works.length) delete event.works;
   event.decisions = event.type === 'meeting' ? cleanDecisions(raw.decisions) : [];
   // Запись со страницы студента из 1.44 убрана вместе со страницей.
   delete event.signup;
@@ -458,7 +506,7 @@ const LOCKED_FIELDS = ['title', 'type', 'date', 'start', 'end', 'participants'];
 const CHANGE_DAYS = 180;
 
 /** Поля события, изменения которых попадают в журнал. Служебные метки не нужны. */
-const JOURNAL_FIELDS = ['title', 'type', 'date', 'start', 'end', 'allDay', 'offsite', 'cancelled', 'cancelReason', 'place', 'responsible', 'participants', 'equipment', 'equipmentQty', 'ownCameras', 'prepMinutes', 'notes', 'deadline', 'deadlineDone', 'devices', 'roles', 'handIn', 'decisions'];
+const JOURNAL_FIELDS = ['title', 'type', 'date', 'start', 'end', 'allDay', 'offsite', 'cancelled', 'cancelReason', 'place', 'responsible', 'participants', 'equipment', 'equipmentQty', 'ownCameras', 'prepMinutes', 'notes', 'deadline', 'deadlineDone', 'devices', 'roles', 'handIn', 'decisions', 'workKind', 'team', 'works'];
 const CHANGE_ACTIONS = new Set(['create', 'edit', 'delete', 'create-series', 'delete-range', 'restore', 'approve', 'decline']);
 
 const plain = (value) => (value === undefined ? null : JSON.parse(JSON.stringify(value)));
