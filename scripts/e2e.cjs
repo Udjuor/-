@@ -626,7 +626,7 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await shot('report-buttons');
   await page.click('#reports [aria-label=Закрыть]');
 
-  // Тамагочи: имя, настроение, смерть от прогулов и новый питомец.
+  // Питомец группы: имя, настроение, смерть от прогулов и новый питомец.
   await page.waitForSelector('#pet-open:not([hidden])');
   await page.click('#pet-open');
   await page.waitForSelector('#pet[open]');

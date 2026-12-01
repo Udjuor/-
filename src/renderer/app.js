@@ -3155,7 +3155,7 @@ function openReports() {
   dialog.showModal();
 }
 
-/* Тамагочи */
+/* Питомец группы */
 
 const PET_KEY = 'pet-group';
 
@@ -3216,7 +3216,7 @@ function refreshPet() {
   const key = `${group.id}:${group.petName}:${group.petKind}:${group.petCoat ?? ''}:${pet.mood}:${pet.health}`;
   if (key !== petButtonKey) {
     petButtonKey = key;
-    button.setAttribute('aria-label', t('Тамагочи группы {0}', [group.name]));
+    button.setAttribute('aria-label', t('Питомец группы {0}', [group.name]));
     button.replaceChildren(petSprite(pet.mood, null, group.petKind, coatFor(group, pet)), h('span', {}, group.petName || group.name));
     if ($('pet').open) drawPet();
   }
@@ -3396,7 +3396,7 @@ function drawPet() {
     : MOODS[pet.mood](petTitle(group));
 
   dialog.replaceChildren(
-    h('div', { class: 'sheethead' }, h('h2', {}, t('Тамагочи')), closeButton(dialog)),
+    h('div', { class: 'sheethead' }, h('h2', {}, t('Питомец группы')), closeButton(dialog)),
     h('div', { class: 'sheetbody' },
       groups.length > 1 && h('div', { class: 'targets petgroups', role: 'group', 'aria-label': t('Группа') }, groups.map((item) => h('button', {
         type: 'button',

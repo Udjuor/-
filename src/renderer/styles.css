@@ -602,7 +602,7 @@ dialog::backdrop { background: var(--backdrop); }
 
 .qtyrow[hidden] { display: none; }
 
-/* Тамагочи */
+/* Питомец группы */
 .petbutton { display: flex; gap: .4rem; align-items: center; min-height: 2.2rem; margin-left: auto; padding: 0 .5rem; color: var(--fg); font-size: .95rem; }
 .petbutton .petsprite { width: 1.9rem; }
 .legend { align-items: center; padding-block: .1rem; }
