@@ -7,7 +7,7 @@ import {
 
 import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
 import { petChange, petStatus } from './pet.mjs';
-import { LOOK_OPTIONS, LOOK_TABS, STUDIO_ITEMS, STUDIO_ROLES, avatarSvg, buyState, cleanNick, lookLabel, lookOf, nickOf, NICK_MAX, personPoint, placeCast, presentToday, reputation, spentOf, studentTasks, studioLevel, studioMembers, studioRoleName, studioRoleOf, studioScene } from './studio.mjs';
+import { LOOK_OPTIONS, LOOK_TABS, STUDIO_ITEMS, avatarSvg, buyState, cleanNick, lookLabel, lookOf, nickOf, NICK_MAX, personPoint, placeCast, presentToday, reputation, spentOf, studentTasks, studioLevel, studioMembers, studioRoleName, studioRoleOf, studioScene } from './studio.mjs';
 import { LANGUAGES, locale, t, tp, translatePage } from './i18n.mjs';
 
 const POLL_MS = 10_000;
@@ -3317,7 +3317,7 @@ function studioData(group) {
     name: student.name,
     nick: nickOf(student),
     look: lookOf(student),
-    role: studioRoleOf(student),
+    role: studioRoleOf(student, state.allEvents, clock.iso),
     tasks: studentTasks(student.name, state.allEvents, at),
     grade: grades.get(nameKey(student.name)),
     here: here.has(nameKey(student.name)),
@@ -3629,7 +3629,7 @@ function openAvatar(studentId) {
   const members = avatarMembers();
   const student = members.find((item) => item.id === studentId) ?? members[0];
   if (!student) return;
-  Object.assign(avatarState, { studentId: student.id, look: lookOf(student), role: studioRoleOf(student), nick: nickOf(student), tab: avatarState.tab || 'face' });
+  Object.assign(avatarState, { studentId: student.id, look: lookOf(student), role: studioRoleOf(student, state.allEvents, clock.iso), nick: nickOf(student), tab: avatarState.tab || 'face' });
   drawAvatar();
   if (!$('avatar').open) $('avatar').showModal();
 }
@@ -3647,18 +3647,8 @@ function drawAvatar() {
     Object.assign(avatarState, patch);
     drawAvatar();
   };
-  const tabs = [...LOOK_TABS.map(([id, name]) => [id, t(name)]), ['role', t('Роль')]];
-  const fields = avatarState.tab === 'role'
-    ? h('fieldset', { class: 'avatarfield' },
-      h('legend', {}, t('Роль в студии')),
-      h('div', { class: 'options' }, STUDIO_ROLES.map(([id, name, tool]) => h('button', {
-        type: 'button',
-        class: 'choice',
-        'data-role': id,
-        'aria-pressed': String(avatarState.role === id),
-        onclick: () => set({ role: id }),
-      }, t(name), h('small', {}, t(tool))))))
-    : LOOK_TABS.find(([id]) => id === avatarState.tab)[2].map(([field, label]) => h('fieldset', { class: 'avatarfield' },
+  const tabs = LOOK_TABS.map(([id, name]) => [id, t(name)]);
+  const fields = LOOK_TABS.find(([id]) => id === avatarState.tab)[2].map(([field, label]) => h('fieldset', { class: 'avatarfield' },
       h('legend', {}, t(label)),
       h('div', { class: 'options' }, LOOK_OPTIONS[field].map((value) => {
         const color = value.startsWith('#');
@@ -3684,7 +3674,7 @@ function drawAvatar() {
           id: 'avatar-who',
           onchange: (event) => {
             const next = members.find((item) => item.id === event.target.value);
-            if (next) set({ studentId: next.id, look: lookOf(next), role: studioRoleOf(next), nick: nickOf(next) });
+            if (next) set({ studentId: next.id, look: lookOf(next), role: studioRoleOf(next, state.allEvents, clock.iso), nick: nickOf(next) });
           },
         }, members.map((item) => h('option', { value: item.id, selected: item.id === student.id }, item.name)))),
       h('div', { class: 'avatarbody' },
@@ -3710,7 +3700,8 @@ function drawAvatar() {
             onclick: () => set({ tab: id }),
           }, name))),
           fields,
-          h('p', { class: 'help' }, t('Персонажа собирает сам студент. В студии он появляется, когда студент отмечен на парах, и работает над своими задачами.')))),
+          h('p', { class: 'help' }, t('Персонажа собирает сам студент. В студии он появляется, когда студент отмечен на парах, и работает над своими задачами.')),
+          h('p', { class: 'help' }, t('Роль в студии выбирать не нужно: её дают роли в практиках, мероприятиях и заданиях.')))),
       failure),
     h('div', { class: 'sheetfoot' },
       h('button', {
@@ -3724,7 +3715,7 @@ function drawAvatar() {
         class: 'primary',
         id: 'avatar-save',
         onclick: async () => {
-          const result = await api.saveCharacter(student.id, avatarState.look, avatarState.role, cleanNick(avatarState.nick));
+          const result = await api.saveCharacter(student.id, avatarState.look, cleanNick(avatarState.nick));
           if (!result.ok) {
             failure.textContent = t('Не удалось сохранить. Попробуйте ещё раз.');
             return;

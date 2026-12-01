@@ -1659,7 +1659,10 @@ export default {
     "Шорты": "Shorts",
     "Серьги": "Earrings",
     "Бант": "Bow",
-    "Пол": "Body"
+    "Пол": "Body",
+    "Роль в студии выбирать не нужно: её дают роли в практиках, мероприятиях и заданиях.": "You don't choose a studio role: it comes from roles in practices, events and tasks.",
+    "Стажёр": "Intern",
+    "всё понемногу": "a bit of everything"
   },
   "plurals": {
     "events": {

@@ -715,13 +715,11 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await page.fill('#avatar-nick', 'Тест<1>');
   await page.click('#avatar [data-tab="clothes"]');
   await page.click('#avatar [data-field="top"][data-value="national"]');
-  await page.click('#avatar [data-tab="role"]');
-  await page.click('#avatar [data-role="mua"]');
-  await page.waitForSelector('#avatar .avatarpreview:has-text("Визажист")');
+  assert.equal(await page.locator('#avatar [data-tab="role"], #avatar [data-field="eyes"]').count(), 0, 'роль и цвет глаз не выбираются');
   await shot('avatar');
   await page.click('#avatar-save');
   await page.waitForSelector('#avatar', { state: 'hidden' });
-  await until(async () => (await teacherStore.directory()).some((r) => r.name === 'Тестов Ученик1' && r.look?.body === 'f' && r.look?.hair === 'braid' && r.look?.top === 'national' && r.studioRole === 'mua' && r.nick === 'Тест1'), 'персонаж на другом устройстве');
+  await until(async () => (await teacherStore.directory()).some((r) => r.name === 'Тестов Ученик1' && r.look?.body === 'f' && r.look?.hair === 'braid' && r.look?.top === 'national' && !r.studioRole && r.nick === 'Тест1'), 'персонаж на другом устройстве');
   await page.click('#studio [aria-label=Закрыть]');
 
   // Служебная записка: сама при назначении на практику, не для занятий.

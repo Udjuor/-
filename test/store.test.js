@@ -577,12 +577,12 @@ test('сдача, поручения, запись и заявки нормал�
   assert.deepEqual(noDeadline.handIn, {}, 'без срока нечего сдавать');
   const materials = await store.save({ ...sample, type: 'event', participants: ['Иванов'], deadline: '2026-11-12T18:00', handIn: { 'Иванов': 'done' } });
   assert.deepEqual(materials.handIn, {}, 'материалы мероприятия сдаются целиком');
-  // Студия: внешность и роль персонажа у студента, покупки у группы.
+  // Студия: внешность персонажа у студента, покупки у группы.
   const studioGroup = await store.saveRef({ kind: 'group', name: 'Студия-1', studioBought: ['camera', 'level2', 'camera', 'yacht'] });
   assert.deepEqual(studioGroup.studioBought, ['level2', 'camera'], 'известное, без повторов, в постоянном порядке');
   const character = await store.saveRef({ kind: 'student', name: 'Персонажев', groupId: studioGroup.id, look: { hair: 'bun', top: 'cape', skin: '#000', body: 'f' }, studioRole: 'mua', nick: ' Пик<си> ' });
-  assert.deepEqual([character.look, character.studioRole, character.nick], [{ body: 'f', hair: 'bun' }, 'mua', 'Пикси']);
-  const plain = await store.saveRef({ ...character, look: {}, studioRole: 'pilot' }, character.updatedAt);
+  assert.deepEqual([character.look, character.studioRole, character.nick], [{ body: 'f', hair: 'bun' }, undefined, 'Пикси'], 'роль не хранится: её дают события');
+  const plain = await store.saveRef({ ...character, look: {} }, character.updatedAt);
   assert.equal(plain.look, undefined);
   assert.equal(plain.studioRole, undefined);
   // Работы: исполнители только из участников, сдача с моментом, вид по списку, без срока работа не хранится.

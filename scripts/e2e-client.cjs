@@ -115,15 +115,13 @@ const today = (() => {
   await page.click('#avatar [data-field="skin"][data-value="#c8956d"]');
   await page.click('#avatar [data-tab="extra"]');
   await page.click('#avatar [data-field="acc"][data-value="ushanka"]');
-  await page.click('#avatar [data-tab="role"]');
-  await page.click('#avatar [data-role="photo"]');
   await shot('client-avatar');
   await page.click('#avatar-save');
   await page.waitForSelector('#avatar', { state: 'hidden' });
   const petrov = (await page.evaluate(() => window.calendar.directory())).value.find((ref) => ref.kind === 'student' && ref.name === 'Петров');
-  assert.deepEqual([petrov.look.skin, petrov.look.acc, petrov.studioRole], ['#c8956d', 'ushanka', 'photo']);
+  assert.deepEqual([petrov.look.skin, petrov.look.acc, petrov.studioRole], ['#c8956d', 'ushanka', undefined]);
   assert.equal(petrov.groupId, groupId, 'остальное в записи студента не тронуто');
-  assert.equal((await page.evaluate((id) => window.calendar.saveCharacter(id, {}, 'pilot'), petrov.id)).code, 'invalid', 'чужая роль отклонена');
+  assert.equal((await page.evaluate(() => window.calendar.saveCharacter('нет-такого', {}, ''))).code, 'not-found', 'чужого студента не сохранить');
   assert.equal((await page.evaluate((id) => window.calendar.buyStudio(id, 'level3'), groupId)).code, 'invalid', 'павильон только после студии');
   await page.click('#studio [aria-label=Закрыть]');
 

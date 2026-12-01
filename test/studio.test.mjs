@@ -10,8 +10,28 @@ test('внешность: по умолчанию от имени, своя со
   const look = S.lookOf({ name: 'Иванов Пётр', look: { hair: 'tail' } });
   assert.equal(look.hair, 'tail');
   assert.equal(look.top, S.defaultLook('Иванов Пётр').top);
-  assert.equal(S.studioRoleOf({ name: 'А', studioRole: 'mua' }), 'mua');
-  assert.ok(S.STUDIO_ROLE_IDS.includes(S.studioRoleOf({ name: 'А', studioRole: 'pilot' })));
+  assert.equal(S.LOOK_OPTIONS.eyes, undefined, 'цвета глаз нет');
+});
+
+test('роль в студии — из ролей в практиках, мероприятиях и заданиях, не выбирается', () => {
+  const ev = (id, type, date, roles, works) => ({ id, type, title: id, date, start: '10:00', end: '11:00', participants: Object.keys(roles).concat(['Аня']), roles, ...(works ? { works } : {}) });
+  assert.equal(S.studioRoleOf({ name: 'Аня', studioRole: 'mua' }, []), 'intern', 'выбранная раньше роль не действует');
+  assert.equal(S.roleFromText('Звукорежиссёр'), 'sound');
+  assert.equal(S.roleFromText('видеооператор'), 'operator');
+  assert.equal(S.roleFromText('Визажист'), 'mua');
+  assert.equal(S.roleFromText('ведущий'), 'producer');
+  assert.equal(S.roleFromText('гардероб'), '');
+  const events = [
+    ev('old', 'practice', '2026-10-01', { 'Аня': 'Фотограф' }),
+    ev('new', 'event', '2026-11-20', { 'аня': 'Монтажёр' }),
+    ev('far', 'event', '2027-03-01', { 'Аня': 'Режиссёр' }),
+    ev('lesson', 'lesson', '2026-11-25', { 'Аня': 'Визажист' }),
+  ];
+  assert.equal(S.studioRoleOf({ name: 'Аня' }, events, '2026-12-01'), 'edit', 'последняя роль; далёкое будущее и пары не в счёт');
+  assert.equal(S.studioRoleOf({ name: 'Аня' }, events.slice(0, 1), '2026-12-01'), 'photo');
+  const works = [ev('w', 'task', '2026-11-28', {}, [{ id: 'w1', kind: 'podcastEdit', assignees: ['Аня'], due: '2026-12-05T18:00', handIn: {} }])];
+  assert.equal(S.studioRoleOf({ name: 'Аня' }, works, '2026-12-01'), 'sound', 'без ролей — по виду работы');
+  assert.equal(S.studioRoleName('intern'), 'Стажёр');
 });
 
 test('уровни и покупки: расширения по порядку, оборудование с нужного уровня, гонорар', () => {
