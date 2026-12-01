@@ -85,3 +85,13 @@ test('репутация: доля работ в срок за 60 дней', () 
   assert.equal(S.reputation({ members, events, nowISO: '2026-12-01', moment: '2026-12-01T12:00' }), 2.5, '1 в срок, 1 после срока, 1 не сдана: 1,5 из 3');
   assert.equal(S.reputation({ members, events: [], nowISO: '2026-12-01', moment: '2026-12-01T12:00' }), null);
 });
+
+test('пол по умолчанию и ник', () => {
+  assert.equal(S.guessBody('Алексеева Мария'), 'f');
+  assert.equal(S.guessBody('Прокопьев Гаврил'), 'm');
+  assert.equal(S.defaultLook('Николаева Алина').body, 'f');
+  assert.ok(!['skirt'].includes(S.defaultLook('Прокопьев Гаврил').bottom), 'юбка по умолчанию только у женской фигуры');
+  assert.equal(S.nickOf({ name: 'Неустроев Авдей' }), 'Авдей', 'ник по умолчанию — имя');
+  assert.equal(S.nickOf({ name: 'Неустроев Авдей', nick: '  Ав<де>й 07!!  ' }), 'Авдей 07');
+  assert.equal(S.cleanNick('очень-очень-длинный ник'), 'очень-очень-длин');
+});

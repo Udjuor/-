@@ -205,19 +205,21 @@ const ACCESS_POLICY_ID = '5c1a7e00-0000-4000-8000-0000000000ac';
 const PET_COATS_IDS = ['snow', 'cocoa', 'gold', 'sky', 'mint', 'night'];
 // Студия группы: варианты внешности персонажа, роли и оборудование — как в src/renderer/studio.mjs.
 const LOOK_OPTIONS = {
+  body: ['m', 'f'],
   skin: ['#f5d3b3', '#f0c8a0', '#e8b98f', '#d9a27a', '#c8956d'],
-  hair: ['short', 'spiky', 'bob', 'long', 'tail', 'bun'],
+  hair: ['short', 'spiky', 'bob', 'long', 'tail', 'bun', 'braid'],
   hairColor: ['#0f0b08', '#1b1410', '#5a3a22', '#8b4a2b', '#c9a36b', '#6e7681', '#b37bff'],
   eyes: ['#3b2414', '#0f0b08', '#4a6a8a', '#3a7a4a'],
-  top: ['tee', 'hood', 'shirt', 'sweater'],
+  top: ['tee', 'hood', 'shirt', 'sweater', 'jacket', 'dress', 'national'],
   topColor: ['#a371f7', '#388bfd', '#3fb950', '#e3b341', '#f778ba', '#f0883e', '#30363d', '#e6edf3'],
-  bottom: ['pants', 'skirt'],
+  bottom: ['pants', 'jeans', 'skirt', 'shorts'],
   bottomColor: ['#30363d', '#1f3b63', '#5c4630', '#6e2b4a'],
   shoes: ['#f0f6fc', '#1b1f24', '#da3633'],
-  acc: ['none', 'glasses', 'cap', 'phones', 'ushanka', 'scarf', 'badge'],
+  acc: ['none', 'glasses', 'cap', 'phones', 'ushanka', 'scarf', 'badge', 'earrings', 'bow'],
 };
 const STUDIO_ROLES = ['photo', 'operator', 'light', 'sound', 'edit', 'smm', 'director', 'producer', 'mua'];
 const STUDIO_ITEMS = ['level2', 'level3', 'level4', 'softbox', 'camera', 'pc', 'mirror', 'sound', 'spot', 'slider', 'lounge', 'neon', 'plant'];
+const cleanNick = (value) => String(value ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 const cleanLook = (raw) => Object.fromEntries(Object.entries(LOOK_OPTIONS).filter(([field, options]) => options.includes(raw?.[field])).map(([field]) => [field, raw[field]]));
 const REF_KINDS = new Set(['group', 'student', 'equipment', 'teacher', 'role', 'notice', 'achievement', 'bonus', 'pastwork', 'flagname', 'unit', 'access']);
 const PAST_WORK_TYPES = ['task', 'practice', 'event'];
@@ -300,7 +302,7 @@ function normalizeRef(raw) {
     ref.groupId = String(raw.groupId ?? '');
     ref.ownCamera = raw.ownCamera === true;
     // Ник и привязка телефона из прежних версий (страница студента убрана) не хранятся.
-    for (const field of ['nick', 'nickOk', 'phoneKey', 'phoneCode', 'phoneCodeAt', 'phoneBound', 'codeActive']) delete ref[field];
+    for (const field of ['nickOk', 'phoneKey', 'phoneCode', 'phoneCodeAt', 'phoneBound', 'codeActive']) delete ref[field];
     // Когда куратор нажал «Разобрались»: ранний сигнал считает только то, что было позже.
     ref.signalSince = STAMP_RE.test(raw.signalSince ?? '') ? raw.signalSince : '';
     // Флажки преподавателя: жёлтый, красный, синий, зелёный, без повторов и в постоянном порядке.
@@ -311,8 +313,11 @@ function normalizeRef(raw) {
     else delete ref.look;
     if (STUDIO_ROLES.includes(raw.studioRole)) ref.studioRole = raw.studioRole;
     else delete ref.studioRole;
+    // Ник персонажа: короткое имя в карточке студии, задаёт сам студент.
+    ref.nick = cleanNick(raw.nick);
+    if (!ref.nick) delete ref.nick;
   }
-  if (raw.kind !== 'student') { delete ref.look; delete ref.studioRole; }
+  if (raw.kind !== 'student') { delete ref.look; delete ref.studioRole; delete ref.nick; }
   if (raw.kind === 'flagname') {
     // Подпись цвета флажка: «Красный — группа риска». Одна запись на цвет.
     if (!FLAG_COLORS.includes(raw.color)) return null;
@@ -1162,4 +1167,4 @@ class EventStore {
   }
 }
 
-module.exports = { LOOK_OPTIONS, STUDIO_ITEMS, STUDIO_ROLES, cleanLook, PET_COATS_IDS, EventStore, StoreError, normalizeEvent, normalizeRecord, revision, attendanceId, eventDiff, CHANGE_DAYS, PET_KINDS, petKindLockKey, petKindLocked };
+module.exports = { cleanNick, LOOK_OPTIONS, STUDIO_ITEMS, STUDIO_ROLES, cleanLook, PET_COATS_IDS, EventStore, StoreError, normalizeEvent, normalizeRecord, revision, attendanceId, eventDiff, CHANGE_DAYS, PET_KINDS, petKindLockKey, petKindLocked };

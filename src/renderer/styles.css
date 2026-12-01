@@ -1317,3 +1317,7 @@ dialog.studio { width: min(96vw, 1500px); }
 .avatarfield .choice[aria-pressed="true"] { background: var(--accent-subtle); }
 @media (max-width: 800px) { .avatarbody { grid-template-columns: 1fr; } }
 #avatar { width: min(96vw, 60rem); }
+
+.stmark { fill: #3fb950; stroke: #0d1117; stroke-width: .4; animation: stbob 1.2s ease-in-out infinite; }
+.studiocard .cardhead strong + .help { font-size: .85rem; }
+.avatarpreview .field { width: 100%; }

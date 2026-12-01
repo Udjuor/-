@@ -1647,7 +1647,19 @@ export default {
     "Неоновая вывеска": "Neon sign",
     "имя группы на стене": "group name on the wall",
     "Растение": "Plant",
-    "зелёный уголок": "green corner"
+    "зелёный уголок": "green corner",
+    "Короткое имя персонажа в студии, до {0} знаков.": "A short name for the character in the studio, up to {0} characters.",
+    "Мужской": "Male",
+    "Женский": "Female",
+    "Коса": "Braid",
+    "Куртка": "Jacket",
+    "Платье": "Dress",
+    "Якутский кафтан": "Yakut caftan",
+    "Джинсы": "Jeans",
+    "Шорты": "Shorts",
+    "Серьги": "Earrings",
+    "Бант": "Bow",
+    "Пол": "Body"
   },
   "plurals": {
     "events": {

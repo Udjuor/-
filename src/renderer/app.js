@@ -7,7 +7,7 @@ import {
 
 import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
 import { petChange, petStatus } from './pet.mjs';
-import { LOOK_OPTIONS, LOOK_TABS, STUDIO_ITEMS, STUDIO_ROLES, avatarSvg, buyState, lookLabel, lookOf, personPoint, placeCast, presentToday, reputation, spentOf, studentTasks, studioLevel, studioMembers, studioRoleName, studioRoleOf, studioScene } from './studio.mjs';
+import { LOOK_OPTIONS, LOOK_TABS, STUDIO_ITEMS, STUDIO_ROLES, avatarSvg, buyState, cleanNick, lookLabel, lookOf, nickOf, NICK_MAX, personPoint, placeCast, presentToday, reputation, spentOf, studentTasks, studioLevel, studioMembers, studioRoleName, studioRoleOf, studioScene } from './studio.mjs';
 import { LANGUAGES, locale, t, tp, translatePage } from './i18n.mjs';
 
 const POLL_MS = 10_000;
@@ -3297,11 +3297,13 @@ function refreshPet() {
     button.dataset.mood = pet.mood;
     button.replaceChildren(studioIcon(), h('span', {}, t('Студия {0}', [group.name])));
   }
-  if ($('studio').open && !studioView.dragging) drawStudio();
+  // Окно студии перерисовывается при обновлении данных, только если в студии что-то изменилось:
+  // иначе пересборка поля сбивала бы нажатия мышью и анимацию.
+  if ($('studio').open && !studioView.dragging) drawStudio({ quiet: true });
 }
 
 /** Что выбрано в окне студии. Задачу и отдых студент выбирает на этой панели; запись не нужна. */
-const studioView = { groupId: '', sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {}, moved: false, dragging: null };
+const studioView = { groupId: '', sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {}, moved: false, dragging: null, key: '' };
 
 function studioData(group) {
   const clock = now();
@@ -3313,6 +3315,7 @@ function studioData(group) {
   const people = members.map((student) => ({
     id: student.id,
     name: student.name,
+    nick: nickOf(student),
     look: lookOf(student),
     role: studioRoleOf(student),
     tasks: studentTasks(student.name, state.allEvents, at),
@@ -3383,8 +3386,10 @@ function panStudio(svg) {
   svg.addEventListener('pointercancel', stop);
 }
 
-function pickStudent(name, cast) {
-  if (studioView.moved) return;
+/** Выбор персонажа. На поле нажатие после сдвига поля не считается выбором; в ленте команды — всегда выбор. */
+function pickStudent(name, cast, fromField = true) {
+  if (fromField && studioView.moved) return;
+  studioView.moved = false;
   studioView.sel = studioView.sel === name ? '' : name;
   const person = cast.find((item) => item.name === name);
   if (studioView.sel && person) {
@@ -3419,7 +3424,8 @@ function studioCard(person, data, group) {
   return h('div', { class: 'studiocard', role: 'region', 'aria-label': person.name },
     h('div', { class: 'cardhead' },
       h('div', {},
-        h('strong', {}, person.name),
+        h('strong', {}, person.nick),
+        h('span', { class: 'help' }, person.name),
         h('span', { class: 'help' }, `${t(studioRoleName(person.role))}, ${placeText(where)}`)),
       h('button', { type: 'button', class: 'closebutton', 'aria-label': t('Закрыть'), onclick: close }, '×')),
     h('strong', {}, t('Текущие задачи')),
@@ -3496,7 +3502,7 @@ function studioOrders(data) {
       : h('p', { class: 'help' }, t('Заказов нет: все работы сданы. Новые появятся с заданиями и мероприятиями.')));
 }
 
-function drawStudio() {
+function drawStudio({ quiet = false } = {}) {
   const dialog = $('studio');
   const groups = petGroups();
   const group = currentPetGroup();
@@ -3506,6 +3512,15 @@ function drawStudio() {
   }
   if (studioView.groupId !== group.id) Object.assign(studioView, { groupId: group.id, sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {} });
   const data = studioData(group);
+  // Всё, что видно в окне: если не изменилось, при фоновом обновлении окно не трогаем.
+  const key = JSON.stringify([
+    group.id, group.name, group.studioBought, groups.map((item) => item.id), studioView.sel, canManage(),
+    data.cast.map((person) => [person.name, person.at, person.slot, person.task?.id, person.idle, person.note, person.look, person.role]),
+    data.people.map((person) => [person.name, person.here, person.look, person.role, person.tasks.map((task) => [task.id, task.due, task.late, task.rework])]),
+    data.balance, data.rep, data.pet.mood, data.pet.health, data.pet.timeline.length, data.level,
+  ]);
+  if (quiet && key === studioView.key && dialog.querySelector('.stscene')) return;
+  studioView.key = key;
   const oldSvg = dialog.querySelector('.stscene');
   const svg = studioScene({
     group,
@@ -3547,10 +3562,11 @@ function drawStudio() {
         type: 'button',
         class: where ? '' : 'away',
         'data-student': person.name,
+        title: person.name,
         'aria-pressed': String(person.name === studioView.sel),
-        onclick: () => pickStudent(person.name, data.cast),
+        onclick: () => pickStudent(person.name, data.cast, false),
       }, avatarSvg(person.look, person.role),
-      h('span', {}, h('strong', {}, person.name), h('small', {}, where?.task ? where.task.title : placeText(where))));
+      h('span', {}, h('strong', {}, person.nick), h('small', {}, where?.task ? where.task.title : placeText(where))));
     })));
   const top = dialog.querySelector('.sheetbody')?.scrollTop ?? 0;
   dialog.replaceChildren(
@@ -3613,7 +3629,7 @@ function openAvatar(studentId) {
   const members = avatarMembers();
   const student = members.find((item) => item.id === studentId) ?? members[0];
   if (!student) return;
-  Object.assign(avatarState, { studentId: student.id, look: lookOf(student), role: studioRoleOf(student), tab: avatarState.tab || 'face' });
+  Object.assign(avatarState, { studentId: student.id, look: lookOf(student), role: studioRoleOf(student), nick: nickOf(student), tab: avatarState.tab || 'face' });
   drawAvatar();
   if (!$('avatar').open) $('avatar').showModal();
 }
@@ -3668,14 +3684,23 @@ function drawAvatar() {
           id: 'avatar-who',
           onchange: (event) => {
             const next = members.find((item) => item.id === event.target.value);
-            if (next) set({ studentId: next.id, look: lookOf(next), role: studioRoleOf(next) });
+            if (next) set({ studentId: next.id, look: lookOf(next), role: studioRoleOf(next), nick: nickOf(next) });
           },
         }, members.map((item) => h('option', { value: item.id, selected: item.id === student.id }, item.name)))),
       h('div', { class: 'avatarbody' },
         h('div', { class: 'avatarpreview' },
           avatarSvg(look, avatarState.role),
-          h('strong', {}, student.name),
-          h('small', {}, t(studioRoleName(avatarState.role)))),
+          h('strong', {}, avatarState.nick || student.name),
+          h('small', {}, `${student.name}, ${t(studioRoleName(avatarState.role)).toLocaleLowerCase()}`)),
+          h('label', { class: 'field' }, h('span', { class: 'label' }, t('Ник')),
+            h('input', {
+              id: 'avatar-nick',
+              value: avatarState.nick,
+              maxlength: NICK_MAX,
+              autocomplete: 'off',
+              oninput: (event) => { avatarState.nick = event.target.value; },
+            }),
+            h('span', { class: 'help' }, t('Короткое имя персонажа в студии, до {0} знаков.', [NICK_MAX]))),
         h('div', {},
           h('div', { class: 'avatartabs', role: 'tablist' }, tabs.map(([id, name]) => h('button', {
             type: 'button',
@@ -3699,7 +3724,7 @@ function drawAvatar() {
         class: 'primary',
         id: 'avatar-save',
         onclick: async () => {
-          const result = await api.saveCharacter(student.id, avatarState.look, avatarState.role);
+          const result = await api.saveCharacter(student.id, avatarState.look, avatarState.role, cleanNick(avatarState.nick));
           if (!result.ok) {
             failure.textContent = t('Не удалось сохранить. Попробуйте ещё раз.');
             return;

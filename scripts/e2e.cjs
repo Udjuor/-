@@ -641,6 +641,27 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await page.click('#studio [aria-label="Вся студия"]');
   assert.equal(await page.getAttribute('#studio .stscene', 'viewBox'), wholeBox);
   await shot('studio');
+  // Мышью на компьютере преподавателя: после перетаскивания поля выбор в ленте команды работает.
+  const field = await page.locator('#studio .stscene').boundingBox();
+  await page.mouse.move(field.x + field.width / 2, field.y + field.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(field.x + field.width / 2 - 80, field.y + field.height / 2 - 40, { steps: 5 });
+  await page.mouse.up();
+  await page.click('#studio .studioteam button >> nth=0');
+  await page.waitForSelector('#studio .studiocard');
+  await page.click('#studio .studiocard .closebutton');
+  await page.waitForSelector('#studio .studiocard', { state: 'detached' });
+  // И нажатием мышью по персонажу на поле.
+  const someone = page.locator('#studio .stscene .stperson').first();
+  const someoneName = await someone.getAttribute('data-person');
+  // Персонаж дышит (анимация), поэтому нажимаем по его месту, не дожидаясь неподвижности.
+  await someone.click({ force: true });
+  await page.waitForSelector(`#studio .studiocard:has-text("${someoneName}")`);
+  // Фоновое обновление данных (раз в 10 секунд) не пересобирает поле, если в студии ничего не изменилось.
+  const scene = await page.$('#studio .stscene');
+  await page.waitForTimeout(11000);
+  assert.equal(await scene.evaluate((node) => node.isConnected), true, 'поле не пересобрано без изменений');
+  await page.click('#studio .studiocard .closebutton');
   await page.click('#studio [aria-label=Закрыть]');
 
   const tiny = ['Алексеева Мария', 'Борисов Илья', 'Васильева Дарья', 'Тестов Ученик1'];
@@ -655,7 +676,8 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await page.waitForSelector('#studio[open] .stscene');
   assert.match(await page.textContent('#studio .petmood'), /Студия замерла/);
   assert.equal(await page.locator('#studio .healthchart').count(), 1, 'график атмосферы');
-  assert.equal(await page.locator('#studio .stscene .sttag:not(.idle)').count(), 0, 'в замершей студии все ждут');
+  for (const label of await page.locator('#studio .stscene .stperson').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))) assert.match(label, /ждёт/, 'в замершей студии все ждут');
+  assert.equal(await page.locator('#studio .stscene .sttag').count(), 0, 'имён над головами нет');
   await page.waitForSelector('#ticker .notice-red:has-text("студия замерла")', { state: 'attached' });
   await shot('studio-dead');
   await page.click('#studio >> text=Запустить студию заново');
@@ -688,16 +710,18 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await page.click('#studio-look');
   await page.waitForSelector('#avatar[open] .avatarpreview .stavatar');
   assert.equal(await page.inputValue('#avatar-who'), (await teacherStore.directory()).find((r) => r.kind === 'student' && r.name === 'Тестов Ученик1').id);
-  await page.click('#avatar [data-field="hair"][data-value="bun"]');
+  await page.click('#avatar [data-field="body"][data-value="f"]');
+  await page.click('#avatar [data-field="hair"][data-value="braid"]');
+  await page.fill('#avatar-nick', 'Тест<1>');
   await page.click('#avatar [data-tab="clothes"]');
-  await page.click('#avatar [data-field="top"][data-value="sweater"]');
+  await page.click('#avatar [data-field="top"][data-value="national"]');
   await page.click('#avatar [data-tab="role"]');
   await page.click('#avatar [data-role="mua"]');
   await page.waitForSelector('#avatar .avatarpreview:has-text("Визажист")');
   await shot('avatar');
   await page.click('#avatar-save');
   await page.waitForSelector('#avatar', { state: 'hidden' });
-  await until(async () => (await teacherStore.directory()).some((r) => r.name === 'Тестов Ученик1' && r.look?.hair === 'bun' && r.look?.top === 'sweater' && r.studioRole === 'mua'), 'персонаж на другом устройстве');
+  await until(async () => (await teacherStore.directory()).some((r) => r.name === 'Тестов Ученик1' && r.look?.body === 'f' && r.look?.hair === 'braid' && r.look?.top === 'national' && r.studioRole === 'mua' && r.nick === 'Тест1'), 'персонаж на другом устройстве');
   await page.click('#studio [aria-label=Закрыть]');
 
   // Служебная записка: сама при назначении на практику, не для занятий.

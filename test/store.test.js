@@ -534,7 +534,8 @@ test('записи страницы студента из прежних вер�
   assert.equal((await store.list()).length, 0, 'и не в событиях');
   const group = await store.saveRef({ kind: 'group', name: 'ИС-21' });
   const anna = await store.saveRef({ kind: 'student', name: 'Иванова Анна', groupId: group.id, nick: 'Ануся', nickOk: true, phoneKey: 'a'.repeat(64) });
-  assert.equal('nick' in anna || 'phoneKey' in anna, false, 'ник и ключ телефона больше не хранятся');
+  assert.equal('phoneKey' in anna || 'nickOk' in anna, false, 'ключ телефона больше не хранится');
+  assert.equal(anna.nick, 'Ануся', 'прежний ник стал ником персонажа в студии');
 });
 
 test('занятие не состоялось: причина хранится, отметки не ставятся, снять можно', async (t) => {
@@ -579,8 +580,8 @@ test('сдача, поручения, запись и заявки нормал�
   // Студия: внешность и роль персонажа у студента, покупки у группы.
   const studioGroup = await store.saveRef({ kind: 'group', name: 'Студия-1', studioBought: ['camera', 'level2', 'camera', 'yacht'] });
   assert.deepEqual(studioGroup.studioBought, ['level2', 'camera'], 'известное, без повторов, в постоянном порядке');
-  const character = await store.saveRef({ kind: 'student', name: 'Персонажев', groupId: studioGroup.id, look: { hair: 'bun', top: 'cape', skin: '#000' }, studioRole: 'mua' });
-  assert.deepEqual([character.look, character.studioRole], [{ hair: 'bun' }, 'mua']);
+  const character = await store.saveRef({ kind: 'student', name: 'Персонажев', groupId: studioGroup.id, look: { hair: 'bun', top: 'cape', skin: '#000', body: 'f' }, studioRole: 'mua', nick: ' Пик<си> ' });
+  assert.deepEqual([character.look, character.studioRole, character.nick], [{ body: 'f', hair: 'bun' }, 'mua', 'Пикси']);
   const plain = await store.saveRef({ ...character, look: {}, studioRole: 'pilot' }, character.updatedAt);
   assert.equal(plain.look, undefined);
   assert.equal(plain.studioRole, undefined);

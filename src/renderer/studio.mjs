@@ -7,36 +7,38 @@ import { groupMembers, isHeld, nameKey, rollCall, workDone, workStatus, worksOf 
 /* Внешность */
 
 export const LOOK_OPTIONS = {
+  body: ['m', 'f'],
   skin: ['#f5d3b3', '#f0c8a0', '#e8b98f', '#d9a27a', '#c8956d'],
-  hair: ['short', 'spiky', 'bob', 'long', 'tail', 'bun'],
+  hair: ['short', 'spiky', 'bob', 'long', 'tail', 'bun', 'braid'],
   hairColor: ['#0f0b08', '#1b1410', '#5a3a22', '#8b4a2b', '#c9a36b', '#6e7681', '#b37bff'],
   eyes: ['#3b2414', '#0f0b08', '#4a6a8a', '#3a7a4a'],
-  top: ['tee', 'hood', 'shirt', 'sweater'],
+  top: ['tee', 'hood', 'shirt', 'sweater', 'jacket', 'dress', 'national'],
   topColor: ['#a371f7', '#388bfd', '#3fb950', '#e3b341', '#f778ba', '#f0883e', '#30363d', '#e6edf3'],
-  bottom: ['pants', 'skirt'],
+  bottom: ['pants', 'jeans', 'skirt', 'shorts'],
   bottomColor: ['#30363d', '#1f3b63', '#5c4630', '#6e2b4a'],
   shoes: ['#f0f6fc', '#1b1f24', '#da3633'],
-  acc: ['none', 'glasses', 'cap', 'phones', 'ushanka', 'scarf', 'badge'],
+  acc: ['none', 'glasses', 'cap', 'phones', 'ushanka', 'scarf', 'badge', 'earrings', 'bow'],
 };
 
 /** Подписи вариантов: [поле, значение, название]. Цвета подписаны для экранного диктора. */
 export const LOOK_LABELS = [
+  ['body', 'm', 'Мужской'], ['body', 'f', 'Женский'],
   ['skin', '#f5d3b3', 'Очень светлая'], ['skin', '#f0c8a0', 'Светлая'], ['skin', '#e8b98f', 'Средняя'], ['skin', '#d9a27a', 'Смуглая'], ['skin', '#c8956d', 'Тёмная'],
-  ['hair', 'short', 'Короткая'], ['hair', 'spiky', 'Ёжик'], ['hair', 'bob', 'Каре'], ['hair', 'long', 'Длинная'], ['hair', 'tail', 'Хвост'], ['hair', 'bun', 'Пучок'],
+  ['hair', 'short', 'Короткая'], ['hair', 'spiky', 'Ёжик'], ['hair', 'bob', 'Каре'], ['hair', 'long', 'Длинная'], ['hair', 'tail', 'Хвост'], ['hair', 'bun', 'Пучок'], ['hair', 'braid', 'Коса'],
   ['hairColor', '#0f0b08', 'Чёрные'], ['hairColor', '#1b1410', 'Тёмные'], ['hairColor', '#5a3a22', 'Каштановые'], ['hairColor', '#8b4a2b', 'Рыжие'], ['hairColor', '#c9a36b', 'Русые'], ['hairColor', '#6e7681', 'Пепельные'], ['hairColor', '#b37bff', 'Фиолетовые'],
   ['eyes', '#3b2414', 'Карие'], ['eyes', '#0f0b08', 'Чёрные'], ['eyes', '#4a6a8a', 'Серые'], ['eyes', '#3a7a4a', 'Зелёные'],
-  ['top', 'tee', 'Футболка'], ['top', 'hood', 'Худи'], ['top', 'shirt', 'Рубашка'], ['top', 'sweater', 'Свитер с орнаментом'],
+  ['top', 'tee', 'Футболка'], ['top', 'hood', 'Худи'], ['top', 'shirt', 'Рубашка'], ['top', 'sweater', 'Свитер с орнаментом'], ['top', 'jacket', 'Куртка'], ['top', 'dress', 'Платье'], ['top', 'national', 'Якутский кафтан'],
   ['topColor', '#a371f7', 'Фиолетовый'], ['topColor', '#388bfd', 'Синий'], ['topColor', '#3fb950', 'Зелёный'], ['topColor', '#e3b341', 'Жёлтый'], ['topColor', '#f778ba', 'Розовый'], ['topColor', '#f0883e', 'Оранжевый'], ['topColor', '#30363d', 'Чёрный'], ['topColor', '#e6edf3', 'Белый'],
-  ['bottom', 'pants', 'Брюки'], ['bottom', 'skirt', 'Юбка'],
+  ['bottom', 'pants', 'Брюки'], ['bottom', 'jeans', 'Джинсы'], ['bottom', 'skirt', 'Юбка'], ['bottom', 'shorts', 'Шорты'],
   ['bottomColor', '#30363d', 'Графит'], ['bottomColor', '#1f3b63', 'Джинс'], ['bottomColor', '#5c4630', 'Коричневый'], ['bottomColor', '#6e2b4a', 'Бордо'],
   ['shoes', '#f0f6fc', 'Белые кеды'], ['shoes', '#1b1f24', 'Чёрные ботинки'], ['shoes', '#da3633', 'Красные кеды'],
-  ['acc', 'none', 'Нет'], ['acc', 'glasses', 'Очки'], ['acc', 'cap', 'Кепка'], ['acc', 'phones', 'Наушники'], ['acc', 'ushanka', 'Ушанка'], ['acc', 'scarf', 'Шарф'], ['acc', 'badge', 'Бейдж студии'],
+  ['acc', 'none', 'Нет'], ['acc', 'glasses', 'Очки'], ['acc', 'cap', 'Кепка'], ['acc', 'phones', 'Наушники'], ['acc', 'ushanka', 'Ушанка'], ['acc', 'scarf', 'Шарф'], ['acc', 'badge', 'Бейдж студии'], ['acc', 'earrings', 'Серьги'], ['acc', 'bow', 'Бант'],
 ];
 export const lookLabel = (field, value) => LOOK_LABELS.find(([f, v]) => f === field && v === value)?.[2] ?? value;
 
 /** Разделы конструктора: [id, название, поля]. */
 export const LOOK_TABS = [
-  ['face', 'Лицо и волосы', [['skin', 'Кожа'], ['hair', 'Причёска'], ['hairColor', 'Цвет волос'], ['eyes', 'Глаза']]],
+  ['face', 'Лицо и волосы', [['body', 'Пол'], ['skin', 'Кожа'], ['hair', 'Причёска'], ['hairColor', 'Цвет волос'], ['eyes', 'Глаза']]],
   ['clothes', 'Одежда', [['top', 'Верх'], ['topColor', 'Цвет верха'], ['bottom', 'Низ'], ['bottomColor', 'Цвет низа'], ['shoes', 'Обувь']]],
   ['extra', 'Аксессуары', [['acc', 'Аксессуар']]],
 ];
@@ -47,12 +49,36 @@ const hash = (text) => {
   return value;
 };
 
+/** Пол по умолчанию — по окончанию фамилии или имени (Иванова, Мария, …вна). Студент меняет его сам. */
+export function guessBody(name) {
+  const words = String(name).trim().toLocaleLowerCase('ru').split(/\s+/);
+  return words.some((word) => /(ова|ева|ина|ая|вна|чна)$/.test(word)) || /[ая]$/.test(words[1] ?? '') ? 'f' : 'm';
+}
+
 /** Внешность по умолчанию — от имени: у каждого своя, пока студент не собрал персонажа сам. */
 export function defaultLook(name) {
+  const body = guessBody(name);
+  const pools = {
+    body: [body],
+    hair: body === 'f' ? ['long', 'bob', 'tail', 'bun', 'braid'] : ['short', 'spiky', 'short'],
+    top: body === 'f' ? ['tee', 'hood', 'shirt', 'sweater', 'jacket', 'dress'] : ['tee', 'hood', 'shirt', 'sweater', 'jacket'],
+    bottom: body === 'f' ? ['pants', 'jeans', 'skirt'] : ['pants', 'jeans'],
+    acc: ['none', 'none', 'none', 'glasses', 'phones', 'scarf', ...(body === 'f' ? ['earrings', 'bow'] : ['cap'])],
+  };
   return Object.fromEntries(Object.entries(LOOK_OPTIONS).map(([field, options]) => {
-    const pool = field === 'acc' ? ['none', 'none', 'none', ...options] : options;
+    const pool = pools[field] ?? options;
     return [field, pool[hash(`${nameKey(name)}:${field}`) % pool.length]];
   }));
+}
+
+/** Ник: короткое имя над персонажем в карточке. По умолчанию — имя (второе слово ФИО). */
+export const NICK_MAX = 16;
+export const cleanNick = (value) => String(value ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, NICK_MAX);
+export function nickOf(student) {
+  const own = cleanNick(student.nick);
+  if (own) return own;
+  const words = String(student.name).trim().split(/\s+/);
+  return (words[1] ?? words[0] ?? '').slice(0, NICK_MAX);
 }
 
 /** Только известные значения. */
@@ -131,7 +157,7 @@ export const STATIONS = {
   bench: { name: 'на скамейке ожидания', need: '', slots: [[13.5, 9.35, 0, 1], [15.0, 9.35, 0, 1], [16.5, 9.35, 0, 1]] },
 };
 // Кому не хватило скамейки — стоят рядом в зоне ожидания.
-for (let row = 0; row < 4; row += 1) for (let col = 0; col < 6; col += 1) STATIONS.bench.slots.push([12.4 + col * 1.25, 10.6 + row * 1.1, 0, 0]);
+for (let row = 0; row < 4; row += 1) for (let col = 0; col < 5; col += 1) STATIONS.bench.slots.push([12.6 + col * 1.7 + (row % 2) * 0.85, 10.9 + row * 1.6, 0, 0]);
 
 /** Где делают работу каждого вида. */
 export const STATION_OF_KIND = {
@@ -267,69 +293,199 @@ function el(tag, attrs = {}, children = []) {
 }
 const rect = (x, y, w, h, fill, extra = {}) => el('rect', { x, y, width: w, height: h, fill, ...extra });
 
-/** Тело персонажа в своих координатах: 16×30 точек, ноги в (8, 30). */
+/**
+ * Тело персонажа в своих координатах: 24×44 точки, ноги в (12, 44). Мужская и женская фигура,
+ * лицо с бровями, глазами, носом и губами, одежда со складками, обувь с подошвой.
+ */
 function figure(look, { back = false, pose = 'down', tool = '', typing = false, sleep = false } = {}) {
-  const g = el('g', { transform: 'translate(-8 -30)', class: 'stpix' });
-  const hair = 'var(--hair)';
-  const top = 'var(--top)';
-  const skin = 'var(--skin)';
+  const g = el('g', { transform: 'translate(-12 -44)', class: 'stpix' });
   const add = (...nodes) => g.append(...nodes);
-  add(rect(2, 0, 12, 13, '#05070a', { opacity: 0.75 }), rect(1, 12, 14, 11, '#05070a', { opacity: 0.75 }), rect(3, 22, 10, 8, '#05070a', { opacity: 0.75 }));
+  const px = (x, y, w, h, fill, opacity) => add(rect(x, y, w, h, fill, opacity == null ? {} : { opacity }));
+  const rows = (y0, y1, x0, x1, fill, opacity) => px(x0, y0, x1 - x0 + 1, y1 - y0 + 1, fill, opacity);
+  const HAIR = 'var(--hair)';
+  const TOP = 'var(--top)';
+  const SKIN = 'var(--skin)';
+  const BOTTOM = 'var(--bottom)';
+  const DARK = '#05070a';
+  const female = look.body === 'f';
+  const dress = look.top === 'dress';
+  const tunic = look.top === 'national';
+  const longSleeves = ['hood', 'shirt', 'sweater', 'jacket', 'national'].includes(look.top);
   const hs = look.hair;
+
+  // Контур.
+  rows(-1, 17, 5, 18, DARK, 0.75);
+  rows(17, 31, female ? 3 : 2, female ? 20 : 21, DARK, 0.75);
+  rows(30, 44, 5, 18, DARK, 0.75);
+
+  // Волосы за головой (видны спереди по бокам).
   if (!back) {
-    if (hs === 'long') add(rect(3, 5, 2, 11, hair), rect(11, 5, 2, 11, hair));
-    if (hs === 'bob') add(rect(3, 5, 2, 7, hair), rect(11, 5, 2, 7, hair));
-    if (hs === 'tail') add(rect(12, 4, 2, 9, hair));
-    add(rect(4, 4, 8, 8, skin), rect(11, 5, 1, 7, '#000000', { opacity: 0.14 }), rect(3, 7, 1, 2, skin), rect(12, 7, 1, 2, skin));
-    if (hs === 'spiky') add(rect(4, 0, 1, 1, hair), rect(6, 0, 1, 1, hair), rect(8, 0, 1, 1, hair), rect(10, 0, 1, 1, hair), rect(3, 1, 10, 3, hair));
-    else add(rect(4, 1, 8, 1, hair), rect(3, 2, 10, 3, hair), rect(4, 4, 8, 1, hair), rect(4, 5, 2, 1, hair), rect(10, 5, 2, 1, hair));
-    if (hs === 'bun') add(rect(6, -1, 4, 2, hair));
-    add(rect(5, 2, 3, 1, '#ffffff', { opacity: 0.22 }), rect(5, 6, 2, 1, hair, { opacity: 0.85 }), rect(9, 6, 2, 1, hair, { opacity: 0.85 }));
-    add(rect(5, 7, 2, 2, '#ffffff'), rect(6, 7, 1, 2, 'var(--eyes)'), rect(9, 7, 2, 2, '#ffffff'), rect(9, 7, 1, 2, 'var(--eyes)'));
-    add(el('g', { class: sleep ? 'stlid stasleep' : 'stlid stblink' }, [rect(5, 7, 2, 2, skin), rect(9, 7, 2, 2, skin)]));
-    add(rect(5, 9, 1, 1, '#f08a8a', { opacity: 0.5 }), rect(10, 9, 1, 1, '#f08a8a', { opacity: 0.5 }), rect(7, 10, 2, 1, '#9a4b3c'), rect(7, 12, 2, 1, skin));
-    if (look.top === 'hood') add(rect(3, 11, 10, 2, top), rect(3, 11, 10, 2, '#000000', { opacity: 0.25 }));
-    add(rect(4, 13, 8, 9, top), rect(5, 13, 2, 8, '#ffffff', { opacity: 0.13 }), rect(10, 13, 2, 9, '#000000', { opacity: 0.22 }));
-    if (look.top === 'hood') add(rect(5, 18, 6, 2, '#000000', { opacity: 0.2 }), rect(6, 13, 1, 3, '#f0f6fc'), rect(9, 13, 1, 3, '#f0f6fc'));
-    if (look.top === 'shirt') add(rect(5, 13, 2, 1, '#f0f6fc'), rect(9, 13, 2, 1, '#f0f6fc'), rect(8, 14, 1, 8, '#f0f6fc', { opacity: 0.5 }));
-    if (look.top === 'sweater') add(rect(4, 16, 8, 2, '#f0f6fc'), rect(4, 16, 1, 1, '#da3633'), rect(6, 17, 1, 1, '#da3633'), rect(8, 16, 1, 1, '#da3633'), rect(10, 17, 1, 1, '#da3633'));
-    if (look.acc === 'glasses') add(rect(4, 7, 3, 2, '#79c0ff', { opacity: 0.75 }), rect(9, 7, 3, 2, '#79c0ff', { opacity: 0.75 }), rect(7, 7, 2, 1, '#30363d'));
-    if (look.acc === 'badge') add(rect(9, 15, 2, 3, '#f0f6fc'), rect(9, 15, 2, 1, '#1f6feb'));
-  } else {
-    add(rect(3, 1, 10, 11, hair));
-    if (hs === 'spiky') add(rect(4, 0, 1, 1, hair), rect(6, 0, 1, 1, hair), rect(8, 0, 1, 1, hair), rect(10, 0, 1, 1, hair));
-    if (hs === 'bun') add(rect(6, -1, 4, 2, hair));
-    add(rect(5, 2, 4, 1, '#ffffff', { opacity: 0.2 }), rect(10, 3, 2, 8, '#000000', { opacity: 0.14 }), rect(2, 7, 1, 2, skin), rect(13, 7, 1, 2, skin), rect(7, 12, 2, 1, skin));
-    add(rect(4, 13, 8, 9, top), rect(4, 13, 2, 9, '#000000', { opacity: 0.2 }), rect(9, 13, 2, 8, '#ffffff', { opacity: 0.12 }));
-    if (look.top === 'hood') add(rect(4, 12, 8, 4, top), rect(4, 12, 8, 4, '#000000', { opacity: 0.25 }));
-    if (look.top === 'sweater') add(rect(4, 16, 8, 2, '#f0f6fc'), rect(5, 16, 1, 1, '#da3633'), rect(7, 17, 1, 1, '#da3633'), rect(9, 16, 1, 1, '#da3633'));
-    if (hs === 'long') add(rect(4, 12, 8, 4, hair));
-    if (hs === 'bob') add(rect(3, 11, 10, 2, hair));
-    if (hs === 'tail') add(rect(7, 11, 2, 5, hair));
+    if (hs === 'long') { rows(6, 25, 5, 7, HAIR); rows(6, 25, 16, 18, HAIR); }
+    if (hs === 'bob') { rows(6, 15, 5, 7, HAIR); rows(6, 15, 16, 18, HAIR); }
+    if (hs === 'tail') { rows(4, 17, 17, 19, HAIR); rows(18, 19, 18, 19, HAIR); }
+    if (hs === 'braid') { rows(7, 27, 16, 18, HAIR); for (let y = 8; y < 27; y += 3) rows(y, y, 16, 18, '#000000', 0.25); rows(28, 29, 17, 17, '#da3633'); }
   }
-  if (pose === 'up') add(rect(2, 7, 2, 7, top), rect(12, 7, 2, 7, top), rect(12, 7, 2, 7, '#000000', { opacity: 0.2 }), rect(2, 6, 2, 1, skin), rect(12, 6, 2, 1, skin));
-  else if (pose === 'right') {
-    add(rect(2, 13, 2, 7, top), rect(2, 20, 2, 1, skin));
-    const arm = el('g', { class: 'stwave' }, [rect(12, 8, 2, 6, top), rect(12, 8, 2, 6, '#000000', { opacity: 0.2 }), rect(12, 7, 2, 1, skin)]);
-    if (tool === 'brush') arm.append(rect(13, 3, 1, 4, '#a0703c'), rect(12.5, 2, 2, 1, '#f778ba'));
-    add(arm);
+
+  // Голова.
+  if (!back) {
+    rows(4, 15, 7, 16, SKIN);
+    rows(16, 16, 9, 14, SKIN);
+    rows(5, 15, 15, 16, '#000000', 0.12);
+    rows(9, 11, 6, 6, SKIN); rows(9, 11, 17, 17, SKIN);
+    rows(10, 10, 6, 6, '#000000', 0.2); rows(10, 10, 17, 17, '#000000', 0.2);
+    // Причёска сверху.
+    if (hs === 'spiky') {
+      for (const x of [7, 9, 11, 13, 15]) px(x, 0, 1, 1, HAIR);
+      rows(1, 4, 7, 16, HAIR); rows(5, 5, 7, 7, HAIR); rows(5, 5, 16, 16, HAIR);
+    } else {
+      rows(1, 1, 8, 15, HAIR); rows(2, 4, 7, 16, HAIR); rows(5, 6, 7, 7, HAIR); rows(5, 6, 16, 16, HAIR);
+      rows(5, 5, 9, 12, HAIR);
+      if (female) rows(5, 6, 13, 15, HAIR);
+    }
+    if (hs === 'bun') rows(-2, 0, 9, 14, HAIR);
+    rows(2, 2, 9, 11, '#ffffff', 0.25); rows(3, 3, 13, 13, '#ffffff', 0.15);
+    // Брови, глаза, ресницы.
+    rows(7, 7, 8, 10, HAIR, 0.9); rows(7, 7, 13, 15, HAIR, 0.9);
+    rows(8, 9, 9, 9, '#ffffff'); rows(8, 9, 10, 10, 'var(--eyes)'); px(10, 8, 1, 1, '#ffffff', 0.55);
+    rows(8, 9, 14, 14, '#ffffff'); rows(8, 9, 13, 13, 'var(--eyes)'); px(13, 8, 1, 1, '#ffffff', 0.55);
+    if (female) { px(8, 8, 1, 1, '#1b1f24'); px(15, 8, 1, 1, '#1b1f24'); rows(7, 7, 9, 10, '#1b1f24', 0.6); rows(7, 7, 13, 14, '#1b1f24', 0.6); }
+    add(el('g', { class: sleep ? 'stlid stasleep' : 'stlid stblink' }, [rect(9, 8, 2, 2, SKIN), rect(13, 8, 2, 2, SKIN), rect(9, 9, 2, 1, '#1b1f24', { opacity: 0.6 }), rect(13, 9, 2, 1, '#1b1f24', { opacity: 0.6 })]));
+    rows(10, 11, 12, 12, '#000000', 0.12); px(11, 11, 1, 1, '#000000', 0.1);
+    px(8, 12, 1, 1, '#f08a8a', 0.55); px(15, 12, 1, 1, '#f08a8a', 0.55);
+    if (female) { rows(13, 13, 10, 13, '#c25b6a'); rows(14, 14, 11, 12, '#c25b6a', 0.6); } else rows(13, 13, 10, 13, '#9a4b3c');
+    if (look.acc === 'earrings') { px(6, 12, 1, 2, '#e3b341'); px(17, 12, 1, 2, '#e3b341'); }
   } else {
-    add(rect(2, 13, 2, 7, top), rect(12, 13, 2, 7, top), rect(12, 13, 2, 7, '#000000', { opacity: 0.2 }), rect(2, 20, 2, 1, skin));
-    add(el('g', { class: typing ? 'sttype' : '' }, [rect(12, 20, 2, 1, skin)]));
+    rows(1, 1, 8, 15, HAIR); rows(2, 15, 6, 17, HAIR);
+    if (hs === 'spiky') for (const x of [7, 9, 11, 13, 15]) px(x, 0, 1, 1, HAIR);
+    if (hs === 'bun') rows(-2, 0, 9, 14, HAIR);
+    rows(9, 11, 5, 5, SKIN); rows(9, 11, 18, 18, SKIN);
+    rows(2, 2, 8, 11, '#ffffff', 0.2); rows(4, 14, 15, 17, '#000000', 0.14);
+    for (let y = 4; y < 15; y += 3) px(9 + (y % 2), y, 1, 2, '#000000', 0.12);
   }
-  if (look.bottom === 'skirt') add(rect(3, 22, 10, 3, 'var(--bottom)'), rect(3, 24, 10, 1, '#000000', { opacity: 0.2 }), rect(5, 25, 2, 3, skin), rect(9, 25, 2, 3, skin));
-  else add(rect(4, 22, 8, 6, 'var(--bottom)'), rect(7, 25, 2, 3, '#05070a', { opacity: 0.6 }), rect(10, 22, 2, 6, '#000000', { opacity: 0.2 }));
-  add(rect(4, 22, 8, 1, '#1b1f24', { opacity: 0.7 }), rect(3, 28, 5, 2, 'var(--shoes)'), rect(8, 28, 5, 2, 'var(--shoes)'), rect(3, 29, 10, 1, '#000000', { opacity: 0.3 }));
-  if (look.acc === 'cap') add(rect(3, 0, 10, 3, '#da3633'), rect(back ? 1 : 10, 2, 5, 1, '#b62324'));
-  if (look.acc === 'ushanka') add(rect(2, -1, 12, 4, '#8b6b4a'), rect(2, 3, 2, 6, '#a3825e'), rect(12, 3, 2, 6, '#a3825e'));
-  if (look.acc === 'phones' || tool === 'mic') add(rect(3, 0, 10, 1, '#6e7681'), rect(2, 6, 2, 3, '#484f58'), rect(12, 6, 2, 3, '#484f58'));
-  if (look.acc === 'scarf') add(rect(4, 12, 8, 2, '#da3633'), rect(9, 14, 2, 5, '#da3633'));
-  if (tool === 'camHold') add(rect(11, 17, 5, 3, '#161b22'), rect(15, 17.5, 1.5, 2, '#58a6ff'));
-  if (tool === 'camBack') add(rect(2, 5, 12, 2, '#161b22'));
-  if (tool === 'phone' && !back) add(rect(12.5, 18, 1.6, 2.6, '#c9d1d9'), rect(12.8, 18.3, 1, 2, '#79c0ff', { class: 'stphone' }));
-  if (tool === 'clapper') add(rect(12, 16, 4, 3, '#f0f6fc'), rect(12, 15, 4, 1, '#1b1f24', { class: 'stclap' }));
-  if (tool === 'board') add(rect(12, 16, 3, 4, '#a0703c'), rect(12.4, 16.5, 2.2, 3, '#f0f6fc'));
-  if (tool === 'mic') add(rect(12.5, 16, 1.5, 2, '#30363d'), rect(13, 18, 0.6, 2, '#8b949e'));
+  // Шея.
+  rows(16, 17, 10, 13, SKIN); rows(16, 16, 10, 13, '#000000', 0.2);
+
+  // Туловище: у мужской фигуры плечи шире, у женской — талия.
+  const torso = female
+    ? [[18, 18, 6, 17], [19, 24, 7, 16], [25, 27, 8, 15], [28, 29, 7, 16]]
+    : [[18, 18, 5, 18], [19, 29, 6, 17]];
+  for (const [y0, y1, x0, x1] of torso) rows(y0, y1, x0, x1, TOP);
+  for (const [y0, y1, , x1] of torso) rows(y0, y1, x1 - 1, x1, '#000000', 0.2);
+  rows(19, 27, female ? 8 : 7, female ? 8 : 7, '#ffffff', 0.12);
+  // Длинная одежда: платье и якутский кафтан — до колен, с расширением книзу.
+  if (dress || tunic) {
+    rows(30, 31, 6, 17, TOP); rows(32, tunic ? 35 : 36, 5, 18, TOP);
+    rows(30, tunic ? 35 : 36, 16, 18, '#000000', 0.18);
+    for (const x of [8, 12, 15]) rows(32, tunic ? 35 : 36, x, x, '#000000', 0.12);
+  }
+  // Детали одежды.
+  const top = look.top;
+  if (!back) {
+    if (top === 'tee' || top === 'dress') { rows(18, 18, 10, 13, SKIN); rows(19, 19, 11, 12, SKIN); }
+    if (top === 'hood') {
+      rows(16, 17, 7, 9, TOP); rows(16, 17, 14, 16, TOP); rows(16, 17, 7, 16, '#000000', 0.2);
+      rows(19, 23, 10, 10, '#f0f6fc'); rows(19, 23, 13, 13, '#f0f6fc');
+      rows(25, 28, 8, 15, '#000000', 0.18); rows(25, 25, 8, 15, '#ffffff', 0.08);
+    }
+    if (top === 'shirt') {
+      rows(18, 18, 8, 10, '#f0f6fc'); rows(19, 19, 9, 10, '#f0f6fc'); rows(18, 18, 13, 15, '#f0f6fc'); rows(19, 19, 13, 14, '#f0f6fc');
+      rows(19, 29, 11, 12, '#000000', 0.12); for (const y of [21, 24, 27]) px(11, y, 1, 1, '#f0f6fc');
+      rows(21, 22, 8, 9, '#000000', 0.18);
+    }
+    if (top === 'sweater') {
+      rows(18, 18, 9, 14, '#ffffff', 0.25);
+      rows(22, 22, female ? 7 : 6, female ? 16 : 17, '#f0f6fc'); rows(24, 24, female ? 8 : 6, female ? 15 : 17, '#f0f6fc');
+      for (let x = female ? 7 : 6; x <= (female ? 16 : 17); x += 2) px(x, 23, 1, 1, '#da3633');
+      for (let x = female ? 8 : 7; x <= (female ? 15 : 16); x += 2) px(x, 23, 1, 1, '#f0f6fc');
+    }
+    if (top === 'jacket') {
+      rows(18, 29, 10, 13, '#f0f6fc'); rows(18, 22, 9, 9, '#000000', 0.3); rows(18, 22, 14, 14, '#000000', 0.3);
+      rows(25, 25, 7, 8, '#000000', 0.3); rows(25, 25, 15, 16, '#000000', 0.3);
+    }
+    if (dress) { rows(25, 25, 8, 15, '#ffffff', 0.35); }
+    if (tunic) {
+      rows(18, 35, 11, 12, '#f0f6fc'); for (let y = 19; y <= 35; y += 2) px(11, y, 2, 1, '#e3b341');
+      rows(34, 35, 5, 18, '#f0f6fc'); for (let x = 5; x <= 18; x += 2) px(x, 34, 1, 1, '#da3633');
+      rows(26, 26, 6, 17, '#c9d1d9'); px(11, 26, 2, 1, '#e3b341');
+    }
+    if (look.acc === 'badge') { rows(18, 21, 13, 13, '#1f6feb'); rows(21, 24, 14, 15, '#f0f6fc'); rows(21, 21, 14, 15, '#1f6feb'); }
+  } else {
+    if (top === 'hood') { rows(16, 21, 8, 15, TOP); rows(16, 21, 8, 15, '#000000', 0.22); }
+    if (top === 'sweater') { rows(22, 24, female ? 7 : 6, female ? 16 : 17, '#f0f6fc'); for (let x = female ? 7 : 6; x <= (female ? 16 : 17); x += 2) px(x, 23, 1, 1, '#da3633'); }
+    if (tunic) { rows(34, 35, 5, 18, '#f0f6fc'); for (let x = 5; x <= 18; x += 2) px(x, 34, 1, 1, '#da3633'); rows(26, 26, 6, 17, '#c9d1d9'); }
+    if (hs === 'long') rows(16, 25, 7, 16, HAIR);
+    if (hs === 'bob') rows(16, 17, 6, 17, HAIR);
+    if (hs === 'tail') { rows(14, 23, 10, 13, HAIR); rows(24, 25, 11, 12, HAIR); }
+    if (hs === 'braid') { rows(14, 29, 10, 13, HAIR); for (let y = 15; y < 29; y += 3) rows(y, y, 10, 13, '#000000', 0.25); rows(30, 31, 11, 12, '#da3633'); }
+  }
+
+  // Руки.
+  const [lx, rx] = female ? [4, 17] : [3, 18];
+  const sleeveEnd = longSleeves ? 27 : 22;
+  const arm = (x, y0, y1, handY0, handY1) => {
+    rows(y0, Math.min(sleeveEnd, y1), x, x + 2, TOP);
+    if (y1 > sleeveEnd) rows(sleeveEnd + 1, y1, x, x + 2, SKIN);
+    if (longSleeves && y1 >= sleeveEnd) rows(sleeveEnd, sleeveEnd, x, x + 2, '#000000', 0.25);
+    rows(handY0, handY1, x, x + 2, SKIN);
+    rows(handY1, handY1, x, x + 2, '#000000', 0.15);
+  };
+  if (pose === 'up') {
+    rows(6, 17, lx, lx + 2, TOP); rows(6, 17, rx, rx + 2, TOP); rows(6, 17, rx + 1, rx + 2, '#000000', 0.2);
+    rows(3, 5, lx, lx + 2, SKIN); rows(3, 5, rx, rx + 2, SKIN);
+  } else if (pose === 'right') {
+    arm(lx, 18, 27, 28, 30);
+    const raised = el('g', { class: 'stwave' }, [rect(rx, 8, 3, 10, TOP), rect(rx + 1, 8, 2, 10, '#000000', { opacity: 0.2 }), rect(rx, 5, 3, 3, SKIN)]);
+    if (tool === 'brush') raised.append(rect(rx + 1, -1, 1, 6, '#a0703c'), rect(rx, -2, 3, 1, '#f778ba'));
+    add(raised);
+  } else {
+    arm(lx, 18, 27, 28, 30);
+    rows(18, sleeveEnd, rx, rx + 2, TOP); rows(18, sleeveEnd, rx + 1, rx + 2, '#000000', 0.2);
+    if (27 > sleeveEnd) rows(sleeveEnd + 1, 27, rx, rx + 2, SKIN);
+    if (longSleeves) rows(sleeveEnd, sleeveEnd, rx, rx + 2, '#000000', 0.25);
+    add(el('g', { class: typing ? 'sttype' : '' }, [rect(rx, 28, 3, 3, SKIN), rect(rx, 30, 3, 1, '#000000', { opacity: 0.15 })]));
+  }
+
+  // Низ: брюки, джинсы, юбка, шорты. Под платьем и кафтаном — ноги или брюки.
+  const legsFrom = dress ? 37 : tunic ? 36 : 30;
+  if (!dress && !tunic) {
+    if (look.bottom === 'skirt') {
+      rows(30, 31, 6, 17, BOTTOM); rows(32, 34, 5, 18, BOTTOM); rows(30, 34, 16, 18, '#000000', 0.18);
+      for (const x of [8, 11, 14]) rows(31, 34, x, x, '#000000', 0.15);
+      rows(35, 40, 8, 10, SKIN); rows(35, 40, 13, 15, SKIN);
+    } else if (look.bottom === 'shorts') {
+      rows(30, 33, 7, 11, BOTTOM); rows(30, 33, 12, 16, BOTTOM); rows(30, 33, 15, 16, '#000000', 0.2);
+      rows(34, 39, 8, 10, SKIN); rows(34, 39, 13, 15, SKIN); rows(40, 40, 8, 10, '#f0f6fc'); rows(40, 40, 13, 15, '#f0f6fc');
+    } else {
+      rows(30, 40, 7, 11, BOTTOM); rows(30, 40, 12, 16, BOTTOM);
+      rows(31, 40, 11, 12, '#000000', 0.3); rows(30, 40, 15, 16, '#000000', 0.2);
+      if (look.bottom === 'jeans') { rows(30, 40, 8, 8, '#ffffff', 0.12); rows(30, 40, 13, 13, '#ffffff', 0.12); rows(35, 35, 7, 16, '#ffffff', 0.08); rows(40, 40, 7, 16, '#ffffff', 0.2); }
+    }
+    rows(29, 29, female ? 7 : 6, female ? 16 : 17, '#1b1f24'); if (!back) px(11, 29, 2, 1, '#e3b341');
+  } else if (tunic) {
+    rows(legsFrom, 40, 7, 11, BOTTOM); rows(legsFrom, 40, 12, 16, BOTTOM); rows(legsFrom, 40, 11, 12, '#000000', 0.3);
+  } else {
+    rows(legsFrom, 40, 8, 10, SKIN); rows(legsFrom, 40, 13, 15, SKIN);
+  }
+  // Обувь: подошва, носок, шнурки.
+  rows(41, 43, 6, 11, 'var(--shoes)'); rows(41, 43, 12, 17, 'var(--shoes)');
+  rows(43, 43, 6, 17, '#000000', 0.35);
+  if (!back) { rows(41, 41, 7, 8, '#ffffff', 0.25); rows(41, 41, 13, 14, '#ffffff', 0.25); px(9, 41, 1, 1, '#ffffff', 0.5); px(15, 41, 1, 1, '#ffffff', 0.5); }
+
+  // Головные уборы и аксессуары.
+  if (look.acc === 'cap') { rows(-1, 3, 6, 17, '#da3633'); rows(3, 3, 6, 17, '#8e1519'); if (back) rows(3, 4, 4, 9, '#b62324'); else rows(4, 5, 14, 20, '#b62324'); if (!back) px(11, 0, 2, 2, '#f0f6fc'); }
+  if (look.acc === 'ushanka') { rows(-2, 3, 5, 18, '#8b6b4a'); rows(3, 5, 5, 18, '#a3825e'); rows(5, 13, 4, 6, '#a3825e'); rows(5, 13, 17, 19, '#a3825e'); rows(-1, -1, 7, 11, '#ffffff', 0.15); }
+  if (look.acc === 'phones' || tool === 'mic') { rows(0, 0, 6, 17, '#6e7681'); rows(1, 7, 5, 5, '#6e7681'); rows(1, 7, 18, 18, '#6e7681'); rows(8, 12, 3, 6, '#484f58'); rows(8, 12, 17, 20, '#484f58'); rows(9, 9, 4, 5, '#8b949e'); rows(9, 9, 18, 19, '#8b949e'); }
+  if (look.acc === 'scarf') { rows(16, 18, 7, 16, '#da3633'); rows(17, 17, 7, 16, '#f0f6fc', 0.6); if (!back) { rows(19, 25, 13, 15, '#da3633'); rows(26, 26, 13, 15, '#f0f6fc'); } }
+  if (look.acc === 'bow') { rows(0, 2, 13, 14, '#f778ba'); rows(0, 2, 16, 17, '#f778ba'); rows(1, 1, 15, 15, '#db61a2'); }
+  if (look.acc === 'glasses' && !back) { rows(8, 9, 8, 8, '#30363d'); rows(8, 9, 11, 11, '#30363d'); rows(8, 8, 11, 12, '#30363d'); rows(8, 9, 15, 15, '#30363d'); rows(8, 9, 9, 10, '#79c0ff', 0.45); rows(8, 9, 13, 14, '#79c0ff', 0.45); }
+
+  // Инструменты.
+  if (tool === 'camHold') { rows(24, 28, rx, rx + 5, '#161b22'); rows(23, 23, rx + 1, rx + 2, '#30363d'); rows(25, 27, rx + 6, rx + 6, '#58a6ff'); px(rx + 1, 25, 1, 1, '#f85149'); }
+  if (tool === 'camBack') { rows(3, 6, 6, 17, '#161b22'); rows(2, 2, 8, 10, '#30363d'); }
+  if (tool === 'phone' && !back) { rows(26, 29, rx + 1, rx + 2, '#c9d1d9'); add(rect(rx + 1.3, 26.4, 1.4, 2.6, '#79c0ff', { class: 'stphone' })); }
+  if (tool === 'clapper') { rows(23, 27, rx + 1, rx + 6, '#f0f6fc'); rows(22, 22, rx + 1, rx + 6, '#1b1f24'); for (let x = rx + 1; x <= rx + 6; x += 2) add(rect(x, 22, 1, 1, '#f0f6fc', { class: 'stclap' })); }
+  if (tool === 'board') { rows(22, 29, rx + 1, rx + 5, '#a0703c'); rows(23, 28, rx + 2, rx + 4, '#f0f6fc'); for (const y of [24, 26]) rows(y, y, rx + 2, rx + 4, '#8b949e'); }
+  if (tool === 'mic') { rows(22, 25, rx + 1, rx + 2, '#30363d'); rows(26, 30, rx + 1, rx + 1, '#8b949e'); }
   return g;
 }
 
@@ -346,10 +502,10 @@ function paint(node, look) {
 /** Персонаж крупно — для конструктора. */
 export function avatarSvg(look, role = '') {
   const tool = { photo: 'camHold', smm: 'phone', director: 'clapper', producer: 'board', sound: 'mic' }[role] ?? '';
-  const svg = el('svg', { viewBox: '-14 -35 28 37', class: 'stavatar', 'aria-hidden': 'true' });
+  const svg = el('svg', { viewBox: '-20 -50 40 54', class: 'stavatar', 'aria-hidden': 'true' });
   const body = el('g', { class: 'stbob' }, [figure(look, { pose: role === 'mua' ? 'right' : 'down', tool: role === 'mua' ? 'brush' : tool })]);
   paint(body, look);
-  svg.append(el('ellipse', { cx: 0, cy: 0, rx: 9, ry: 1.8, fill: '#000000', opacity: 0.45 }), body);
+  svg.append(el('ellipse', { cx: 0, cy: 0, rx: 12, ry: 2.4, fill: '#000000', opacity: 0.45 }), body);
   return svg;
 }
 
@@ -416,14 +572,15 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
   // Предметы: сортируются по глубине. Стулья рисуются поверх людей (fronts).
   const items = [];
   const fronts = [];
-  const shadow = (x0, x1, y0, y1, h) => items.push({ key: -5, node: el('polygon', { points: pts([[x0 + 0.15, y0 + 0.15, 0], [x1 + 0.2 + h * 0.18, y0 + 0.15, 0], [x1 + 0.2 + h * 0.18, y1 + 0.2 + h * 0.18, 0], [x0 + 0.15, y1 + 0.2 + h * 0.18, 0]]), fill: '#000000', opacity: 0.28 }) });
+  // Тень прямо под основанием, чуть шире него: предмет стоит на полу, а не парит.
+  const shadow = (x0, x1, y0, y1) => items.push({ key: -5, node: el('polygon', { points: pts([[x0 - 0.12, y0 - 0.12, 0], [x1 + 0.25, y0 - 0.12, 0], [x1 + 0.25, y1 + 0.25, 0], [x0 - 0.12, y1 + 0.25, 0]]), fill: '#000000', opacity: 0.32 }) });
   const boxNode = (x0, x1, y0, y1, z0, z1, cTop, cLeft, cRight) => el('g', {}, [
     el('polygon', { points: pts([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]), fill: cLeft }),
     el('polygon', { points: pts([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]), fill: cRight }),
     el('polygon', { points: pts([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]), fill: cTop, class: sttopEdge }),
   ]);
   const box = (x0, x1, y0, y1, z0, z1, cTop, cLeft, cRight) => {
-    if (z0 === 0 && z1 > 0.3) shadow(x0, x1, y0, y1, z1);
+    if (z0 === 0 && z1 > 0.3) shadow(x0, x1, y0, y1);
     items.push({ key: x1 + y1 - 0.01, node: boxNode(x0, x1, y0, y1, z0, z1, cTop, cLeft, cRight) });
   };
   const front = (...args) => fronts.push(boxNode(...args));
@@ -460,8 +617,12 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
     }
     quad([[3.9, 6.1, 3.0], [6, 2, 0], [9.5, 3.5, 0]], '#fff4d0', -3, { opacity: 0.08 });
   } else {
-    box(3.2, 3.5, 6.2, 6.5, 0, 2.6, '#8b949e', '#6e7681', '#6e7681');
-    box(2.8, 3.9, 5.8, 6.9, 2.6, 3.1, '#ffe48a', '#d29922', '#b07d12');
+    // Лампа на штативе: три ножки до пола, тонкая стойка, отражатель.
+    line([[2.7, 6.9, 0], [3.35, 6.35, 0.9]], '#8b949e', 0.5, 9.2);
+    line([[3.9, 6.7, 0], [3.35, 6.35, 0.9]], '#8b949e', 0.5, 10.5);
+    line([[3.3, 5.8, 0], [3.35, 6.35, 0.9]], '#8b949e', 0.5, 9);
+    box(3.28, 3.42, 6.28, 6.42, 0.9, 2.6, '#8b949e', '#6e7681', '#6e7681');
+    box(2.95, 3.75, 5.95, 6.75, 2.6, 3.0, '#ffe48a', '#d29922', '#b07d12');
   }
   if (have.has('spot')) {
     box(7.0, 8.6, 3.6, 4.4, 3.8, 4.2, '#484f58', '#ffffff', '#30363d');
@@ -502,7 +663,8 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
       box(22, 24, y + 0.2, y + 0.4, 1.25, 2.3, '#30363d', '#21262d', '#21262d');
       quad([[22.1, y + 0.41, 1.4], [23.9, y + 0.41, 1.4], [23.9, y + 0.41, 2.2], [22.1, y + 0.41, 2.2]], '#3b8eea', y + 0.45, { class: 'stflick' });
       glow(23, y + 1.4, 0, 14, 'url(#st-cool)', -4, 'stflick');
-      front(21.6, 22.6, y + 1.9, y + 2.9, 0, 0.7, '#3d444d', '#21262d', '#161b22');
+      box(21.6, 22.6, y + 1.9, y + 2.9, 0, 0.7, '#3d444d', '#21262d', '#161b22');
+      front(21.6, 22.6, y + 2.75, y + 2.95, 0.7, 1.5, '#4a515b', '#2d333b', '#21262d');
     }
   }
   // Гримёрка.
@@ -530,7 +692,8 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
   for (const [x, y] of [[3, 12], [3, 15], [6.5, 12], [6.5, 15]]) {
     box(x, x + 2.4, y, y + 1.2, 0, 1.2, '#b07d4a', '#7a5230', '#5c3d22');
     box(x + 0.3, x + 1.1, y + 0.2, y + 0.8, 1.2, 1.28, '#f0f6fc', '#c9d1d9', '#8b949e');
-    front(x + 0.7, x + 1.7, y + 1.5, y + 2.4, 0, 0.7, '#3d444d', '#21262d', '#161b22');
+    box(x + 0.7, x + 1.7, y + 1.5, y + 2.4, 0, 0.7, '#3d444d', '#21262d', '#161b22');
+    front(x + 0.7, x + 1.7, y + 2.25, y + 2.45, 0.7, 1.5, '#4a515b', '#2d333b', '#21262d');
   }
   // Скамейка ожидания.
   box(12.6, 17.4, 8.2, 8.45, 0.9, 1.9, '#6e5236', '#5c4630', '#4a3826');
@@ -555,13 +718,12 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
 
   // Персонажи.
   const people = el('g');
-  const tags = el('g', { class: 'sttags' });
-  const s = 0.55;
+  const s = 0.375;
   cast.forEach((person, n) => {
     const [sx, sy, back, sit] = person.slot;
     const wp = workPose(person.role, person.at, person.idle);
     const [x, y0] = P(sx, sy, 0);
-    const y = y0 + (sit ? 5 : 0);
+    const y = y0 + (sit ? 3.5 : 0);
     const holder = el('g', { class: 'stperson', 'data-person': person.name, tabindex: 0, role: 'button', 'aria-label': labels.person?.(person) ?? person.name });
     holder.style.transform = `translate(${f(x)}px, ${f(y)}px)`;
     holder.addEventListener('click', () => onPick(person.name));
@@ -588,17 +750,8 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
       }
     }
     holder.append(el('rect', { x: -6, y: -19, width: 12, height: 21, fill: '#000000', opacity: 0 }));
+    if (selected === person.name) holder.append(el('polygon', { points: '-2.2,-20.5 2.2,-20.5 0,-18', class: 'stmark' }));
     people.append(holder);
-    // Подпись: имя, а у ждущих — чем заняты.
-    const text = person.at === 'bench' ? (labels.idle?.(person) ?? person.name) : person.name;
-    const late = person.task?.late;
-    const width = text.length * 2.6 + 8;
-    const tag = el('g', { class: `sttag${person.at === 'bench' ? ' idle' : ''}${late ? ' late' : ''}${selected === person.name ? ' selected' : ''}` });
-    tag.style.transform = `translate(${f(x)}px, ${f(y - 30 * s - 2.5)}px)`;
-    const pill = el('rect', { x: f(-width / 2), y: -6.4, width: f(width), height: 6.4, rx: 3.2, class: 'stpill' });
-    pill.style.setProperty('--tag', person.look.topColor);
-    tag.append(pill, el('circle', { cx: f(-width / 2 + 3.4), cy: -3.2, r: 1.1, class: 'stdot' }), el('text', { x: f(-width / 2 + 5.6), y: -1.7, text }));
-    tags.append(tag);
   });
 
   items.sort((a, b) => a.key - b.key);
@@ -619,7 +772,7 @@ export function studioScene({ group, cast, selected = '', onPick = () => {}, lab
     const [x, y] = P((x0 + x1) / 2, y1 - 0.4, 0);
     zoneLayer.append(el('text', { x: f(x), y: f(y), transform: `rotate(26.57 ${f(x)} ${f(y)})`, text: name }));
   }
-  svg.append(zoneLayer, rect(-200, -200, 880, 670, 'url(#st-vig)', { class: 'stnohit' }), tags);
+  svg.append(zoneLayer, rect(-200, -200, 880, 670, 'url(#st-vig)', { class: 'stnohit' }));
   svg.dataset.level = String(level);
   return svg;
 }

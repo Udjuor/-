@@ -5,7 +5,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { LANGUAGES, loadConfig, saveConfig, splitPeers } = require('./config');
-const { EventStore, PET_COATS_IDS, PET_KINDS, STUDIO_ITEMS, STUDIO_ROLES, cleanLook, petKindLockKey, petKindLocked } = require('./store');
+const { EventStore, PET_COATS_IDS, PET_KINDS, STUDIO_ITEMS, STUDIO_ROLES, cleanLook, cleanNick, petKindLockKey, petKindLocked } = require('./store');
 const { buildMemo, templateFields } = require('./memo');
 const { buildWord } = require('./word');
 const { SyncNode, generateKey } = require('./sync');
@@ -398,13 +398,13 @@ function registerHandlers() {
     return saved;
   }));
   // Имя питомца группы могут менять и студенты на панелях: это единственная правка справочника с панели.
-  // Студия группы. Персонажа студент собирает сам на панели: внешность и роль, больше ничего в записи студента.
-  ipcMain.handle('studio:character', (_e, studentId, look, role) => respond(async () => {
+  // Студия группы. Персонажа студент собирает сам на панели: внешность, роль и ник, больше ничего в записи студента.
+  ipcMain.handle('studio:character', (_e, studentId, look, role, nick) => respond(async () => {
     const directory = await store.directory();
     const student = directory.find((ref) => ref.kind === 'student' && ref.id === studentId);
     if (!student) throw Object.assign(new Error('no student'), { code: 'not-found' });
     if (!STUDIO_ROLES.includes(role)) throw Object.assign(new Error('bad role'), { code: 'invalid' });
-    const saved = await store.saveRef({ ...student, look: cleanLook(look), studioRole: role }, student.updatedAt);
+    const saved = await store.saveRef({ ...student, look: cleanLook(look), studioRole: role, nick: cleanNick(nick) }, student.updatedAt);
     sync?.nudge();
     return saved;
   }));
