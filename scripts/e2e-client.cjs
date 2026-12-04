@@ -287,8 +287,10 @@ const today = (() => {
   await page.waitForSelector(`#duty tr[data-date="${today}"] b:text-is("Козлов")`);
   assert.equal((await page.evaluate(() => window.calendar.directory())).value.find((r) => r.kind === 'group').duty[today], 'Козлов');
   assert.equal((await page.evaluate((id) => window.calendar.setDuty(id, '', { '2026-11-02': 'Иванов' }), groupId)).code, 'forbidden', 'прошедший день с панели не меняют');
-  assert.equal((await page.evaluate((id) => window.calendar.setDuty(id, '', { '2026-12-01': 'Иванов' }), groupId)).ok, true, 'будущий день без кода');
-  assert.equal((await page.evaluate((id) => window.calendar.setDuty(id, '', { '2026-12-01': 'Чужой' }), groupId)).code, 'invalid', 'только одногруппники');
+  // Будущий день считается от сегодняшнего: дата в проверке не должна устаревать.
+  const ahead = new Date(Date.now() + 7 * 86400000).toLocaleDateString('sv');
+  assert.equal((await page.evaluate(([id, d]) => window.calendar.setDuty(id, '', { [d]: 'Иванов' }), [groupId, ahead])).ok, true, 'будущий день без кода');
+  assert.equal((await page.evaluate(([id, d]) => window.calendar.setDuty(id, '', { [d]: 'Чужой' }), [groupId, ahead])).code, 'invalid', 'только одногруппники');
   await shot('client-duty');
   await page.click('#duty [aria-label=Закрыть]');
   await page.waitForSelector('.dutychip[data-duty="ИС-21"]:has-text("Дежурит: Козлов, ИС-21")');
