@@ -11,6 +11,7 @@ const { buildWord } = require('./word');
 const { SyncNode, generateKey } = require('./sync');
 const { Access, POLICY_ID, fullCode, grantCode, newSecret, parseCode, secretPrint } = require('./access');
 const { firewallState, repairFirewall } = require('./netcheck');
+const { SitimLink, sitimUrl } = require('./sitim');
 
 // Папка общая для всех учётных записей компьютера: на панелях их бывает несколько.
 function homeDir() {
@@ -96,6 +97,7 @@ let store = null;
 let edition = 'client';
 let sync = null;
 let syncProblem = null;
+let sitim = null;
 
 
 async function restartSync() {
@@ -600,6 +602,17 @@ function registerHandlers() {
     }
     return file;
   }));
+  // Связь с «Ситим»: только на компьютере преподавателя.
+  ipcMain.handle('sitim:status', () => ({ ...(sitim?.status() ?? {}), code: config.sitimCode, admin: edition === 'admin' }));
+  ipcMain.handle('sitim:set', (_e, address, code) => managed(async () => {
+    const next = String(address ?? '').trim();
+    if (next && !sitimUrl(next)) throw Object.assign(new Error('bad address'), { code: 'invalid' });
+    config = { ...config, sitimAddress: next, sitimCode: String(code ?? '').trim().toUpperCase() };
+    saveConfig(homeDir(), config);
+    sitim?.reset();
+    return sitim ? sitim.tick(true) : null;
+  }));
+  ipcMain.handle('sitim:send', () => managed(async () => (sitim ? sitim.tick(true) : null)));
   ipcMain.handle('summary:show', (_e, file) => shell.showItemInFolder(String(file)));
   ipcMain.handle('backup:now', () => managed(makeBackup));
   ipcMain.handle('backup:choose-dir', () => managed(async () => {
@@ -866,6 +879,13 @@ if (!app.requestSingleInstanceLock()) {
     createSplash();
     createWindow();
     restartSync();
+    if (edition === 'admin') {
+      sitim = new SitimLink({
+        store,
+        settings: () => ({ address: config.sitimAddress, code: config.sitimCode, deviceId: config.deviceId, deviceName: config.deviceName, version: app.getVersion() }),
+      });
+      sitim.start();
+    }
     setTimeout(dailyBackup, 60_000);
     setInterval(dailyBackup, 60 * 60_000);
     // Журнал старше полугода чистит каждое устройство: тогда старые записи не возвращаются при обмене.
@@ -876,6 +896,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     sync?.stop();
+    sitim?.stop();
   });
 
   app.on('window-all-closed', () => app.quit());

@@ -3105,6 +3105,51 @@ async function autoSummary() {
   if (result.ok) toast(t('Сводка за прошлую неделю сохранена в папку сводок.'));
 }
 
+/** Связь с «Ситим» — картой ПЦК: пары, отметки с панелей и список студентов уходят на её основной компьютер. */
+function sitimSection() {
+  const box = h('section', { class: 'setting', id: 's-sitim' });
+  const message = h('p', { class: 'help', role: 'status' });
+  const reasons = () => ({
+    code: t('Ситим не принял код связи. Проверьте код в настройках Ситим.'),
+    server: t('Ситим ответил ошибкой. Обновите Ситим до последней версии.'),
+    timeout: t('Ситим не ответил. Проверьте, что на основном компьютере ПЦК запущен Ситим.'),
+    offline: t('Нет связи с компьютером Ситим. Проверьте адрес и что оба компьютера в сети колледжа.'),
+  });
+  const describe = (status) => {
+    if (!status.on) return t('Связь выключена: впишите адрес основного компьютера Ситим и код связи.');
+    if (status.ok === true) return t('Связь работает. Последняя отправка: {0}, записей: {1}.', [`${shortDay(status.at.slice(0, 10))}, ${new Date(status.at).toTimeString().slice(0, 5)}`, status.count]);
+    if (status.ok === false) return reasons()[status.error] ?? reasons().offline;
+    return t('Проверяем связь…');
+  };
+  const draw = async () => {
+    const status = await api.sitimStatus();
+    if (!status.admin) { box.replaceChildren(); return; }
+    const address = h('input', { id: 's-sitim-address', type: 'text', value: status.address ?? '', placeholder: '192.168.1.20', spellcheck: false });
+    const code = h('input', { id: 's-sitim-code', type: 'text', value: status.code ?? '', placeholder: 'XXXX-XXXX', spellcheck: false });
+    const state = h('p', { class: status.ok === false ? 'error' : 'help', id: 's-sitim-state' }, describe(status));
+    box.replaceChildren(
+      h('h3', { class: 'settinghead' }, t('Связь с Ситим')),
+      h('p', {}, t('Ситим — карта ПЦК. Kerdiis передаёт ей пары, мероприятия, отметки с панелей и список групп и студентов. В Ситим видно, кто где сейчас, посещаемость и пары без переклички.')),
+      h('div', { class: 'field' }, h('label', { for: 's-sitim-address' }, t('Адрес основного компьютера Ситим')), address),
+      h('div', { class: 'field' }, h('label', { for: 's-sitim-code' }, t('Код связи')), code,
+        h('p', { class: 'help' }, t('Код показан в Ситим: «Настройки → Связь с Kerdiis».'))),
+      h('div', { class: 'targets' },
+        h('button', { type: 'button', id: 's-sitim-save', onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          const result = await api.sitimSet(address.value, code.value);
+          message.textContent = result.ok ? '' : t('Проверьте адрес: например 192.168.1.20');
+          draw();
+        } }, t('Сохранить и проверить')),
+        status.on && h('button', { type: 'button', onclick: async (e) => { e.currentTarget.disabled = true; await api.sitimSend(); draw(); } }, t('Отправить сейчас'))),
+      state,
+      message,
+      h('p', { class: 'help' }, t('Включайте на одном-двух компьютерах преподавателей, которые чаще всего включены. Данные отправляются раз в минуту, если что-то изменилось.')),
+    );
+  };
+  draw();
+  return box;
+}
+
 function summarySection() {
   const box = h('section', { class: 'setting', id: 's-summary' });
   const message = h('p', { class: 'help', role: 'status' });
@@ -5611,6 +5656,7 @@ async function openSettings() {
       templateSection(),
       backupSection(),
       summarySection(),
+      sitimSection(),
       skinSection(),
       clearSection(),
       h('div', { class: 'setting field' },

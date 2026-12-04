@@ -45,6 +45,8 @@ function saveConfig(homeDir, config) {
     `summaryDir=${config.summaryDir}`,
     `summaryWeek=${config.summaryWeek}`,
     `access=${config.access ?? ''}`,
+    `sitimAddress=${config.sitimAddress ?? ''}`,
+    `sitimCode=${config.sitimCode ?? ''}`,
   ];
   fs.writeFileSync(path.join(homeDir, 'config.ini'), `${lines.join('\r\n')}\r\n`, 'utf8');
 }
@@ -91,6 +93,9 @@ function loadConfig(homeDir) {
     summaryWeek: /^\d{4}-\d{2}-\d{2}$/.test(values.summaryWeek ?? '') ? values.summaryWeek : '',
     // Код доступа при разделении по ПЦК: полный (учебная часть) или с пропусками (ПЦК, куратор, панель).
     access: values.access || '',
+    // Связь с «Ситим»: адрес основного компьютера карты ПЦК и код связи из её настроек.
+    sitimAddress: values.sitimAddress || '',
+    sitimCode: values.sitimCode || '',
   };
   if (!values.deviceId) {
     try {
