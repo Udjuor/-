@@ -7,6 +7,7 @@ import {
 
 import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
 import { petChange, petStatus } from './pet.mjs';
+import { devReport } from './devreport.mjs';
 import { LOOK_OPTIONS, LOOK_TABS, STUDIO_ITEMS, avatarSvg, buyState, cleanNick, commandAt, floorPoint, lookLabel, lookOf, nickOf, NICK_MAX, personPoint, placeCast, presentToday, reputation, spentOf, studentTasks, studioLevel, studioMembers, studioScene, taskRole } from './studio.mjs';
 import { LANGUAGES, locale, t, tp, translatePage } from './i18n.mjs';
 
@@ -2389,7 +2390,7 @@ const canManage = () => !isClient();
 
 /** Клиент на панели не показывает разделы преподавателя. Запрет проверяется и в основном процессе. */
 function applyEdition() {
-  for (const id of ['open-catalog', 'open-reports', 'notices-open', 'open-journal', 'open-chronicle']) $(id).hidden = isClient();
+  for (const id of ['open-catalog', 'open-reports', 'notices-open', 'open-journal', 'open-chronicle', 'open-devreport']) $(id).hidden = isClient();
 }
 
 /* Отметки на паре */
@@ -5141,6 +5142,66 @@ async function openJournal() {
   await loadJournal();
 }
 
+/* Отчёт для разработчика */
+
+const devView = { anonymize: true };
+
+/**
+ * Отчёт для разработчика: несостыковки в данных и логике баллов, заполнение по преподавателям,
+ * устройство, ошибки программы и история версий. На панели фамилии всегда скрыты.
+ */
+async function openDevReport() {
+  const dialog = $('devreport');
+  const info = await api.devReportInfo();
+  const draw = () => {
+    const clock = now();
+    const anonymize = isClient() || devView.anonymize;
+    const report = devReport({ events: state.allEvents, attendance: state.attendance, refs: state.directory, nowISO: clock.iso, nowTime: clock.time, info, anonymize });
+    const message = h('p', { class: 'help', role: 'status', id: 'devreport-message' });
+    const fileName = `Kerdiis ${info.version} ${state.settings?.deviceName || ''} ${clock.iso}.md`.replace(/\s+/g, ' ');
+    const hide = h('input', { type: 'checkbox', id: 'devreport-anon', checked: anonymize });
+    hide.addEventListener('change', () => { devView.anonymize = hide.checked; draw(); });
+    dialog.replaceChildren(
+      h('div', { class: 'sheethead' },
+        h('div', {}, h('h2', {}, t('Отчёт для разработчика')),
+          h('p', { class: 'help' }, t('Всё, что нужно разработчику, чтобы найти ошибку: несостыковки в данных и баллах, заполнение по преподавателям, устройство, ошибки программы и история версий. Ключа сети и кодов доступа в отчёте нет.'))),
+        closeButton(dialog)),
+      h('div', { class: 'sheetbody' },
+        !isClient() && h('label', { class: 'check' }, hide, t('Скрыть фамилии студентов и преподавателей')),
+        h('p', { class: 'help' }, anonymize
+          ? t('Фамилии заменены номерами — отчёт можно пересылать.')
+          : t('В отчёте настоящие фамилии. Пересылайте его только внутри колледжа.')),
+        h('div', { class: 'targets' },
+          h('button', { type: 'button', class: 'primary', id: 'devreport-save', onclick: async () => {
+            const result = await api.saveDevReport(fileName, report.text);
+            message.textContent = result.ok ? (result.value ? t('Сохранено: {0}', [result.value]) : '') : t('Отчёт не сохранён. Проверьте, доступна ли папка.');
+          } }, t('Сохранить файл')),
+          h('button', { type: 'button', id: 'devreport-copy', onclick: async () => {
+            try {
+              await navigator.clipboard.writeText(report.text);
+              message.textContent = t('Отчёт скопирован — вставьте его в письмо или сообщение.');
+            } catch {
+              message.textContent = t('Не удалось скопировать. Сохраните отчёт файлом.');
+            }
+          } }, t('Скопировать'))),
+        message,
+        h('h3', {}, t('Найденные несостыковки: {0}', [report.problems.length])),
+        report.problems.length
+          ? h('ul', { class: 'devproblems', id: 'devreport-problems' }, report.problems.map((item) => h('li', { 'data-level': item.level },
+            h('strong', {}, `${item.title}: ${item.count}`), h('span', { class: 'help' }, ` ${item.level}. ${item.detail}`))))
+          : h('p', { class: 'help', id: 'devreport-problems' }, t('Несостыковок не найдено.')),
+        h('h3', {}, t('Заполнение по преподавателям')),
+        report.teacherRows.length
+          ? h('div', { class: 'tablewrap' }, h('table', { class: 'report', id: 'devreport-teachers' },
+            h('thead', {}, h('tr', {}, [t('Преподаватель'), t('Пар прошло'), t('Зафиксировано'), t('Отмечено без фиксации'), t('Только самоотметки'), t('Без отметок'), t('Заполнено'), t('Пустые за 14 дней'), t('Мероприятия без переклички'), t('Работы без проверки')].map((label) => h('th', {}, label)))),
+            h('tbody', {}, report.teacherRows.map((row) => h('tr', {}, row.map((value) => h('td', {}, String(value))))))))
+          : h('p', { class: 'help' }, t('Прошедших пар пока нет.')),
+        h('details', { class: 'devtext' }, h('summary', {}, t('Весь текст отчёта')), h('pre', {}, report.text))));
+  };
+  draw();
+  dialog.showModal();
+}
+
 /* Занятость техники */
 
 const gearView = { query: '' };
@@ -5691,6 +5752,10 @@ async function openSettings() {
           h('button', { type: 'button', class: 'plain', id: 's-netcheck', onclick: () => { dialog.close(); openNetCheck(); } }, t('Проверка связи'))),
         devices),
       ]),
+      h('section', { class: 'setting', id: 's-devreport' },
+        h('h3', { class: 'settinghead' }, t('Отчёт для разработчика')),
+        h('p', { class: 'help' }, t('Если что-то работает не так, сформируйте отчёт и отправьте его разработчику: в нём несостыковки в данных, устройство и ошибки программы.')),
+        h('button', { type: 'button', id: 's-devreport-open', onclick: () => { dialog.close(); openDevReport(); } }, t('Отчёт для разработчика'))),
       h('p', { class: 'help' }, current.edition === 'client' ? t('Версия программы: клиент для панелей.') : t('Версия программы: для преподавателей.')),
       h('p', { class: 'help' }, t('Версия {0}', [current.version])),
       DONATE_SBP && h('button', { type: 'button', class: 'plain donate', id: 'open-donate', onclick: openDonate }, t('Поддержать проект ♥')),
@@ -6904,6 +6969,7 @@ function wire() {
   $('open-proposals').addEventListener('click', () => openProposals());
   $('open-deadlines').addEventListener('click', openDeadlines);
   $('open-journal').addEventListener('click', openJournal);
+  $('open-devreport').addEventListener('click', openDevReport);
   $('open-signals').addEventListener('click', openSignals);
   $('notices-open').addEventListener('click', openNotices);
   $('open-reports').addEventListener('click', openReports);
@@ -6940,6 +7006,16 @@ async function start() {
   if (!state.settings.setupDone) openWelcome();
   setTimeout(autoSummary, 90_000);
 }
+
+// Ошибки страницы попадают в журнал для отчёта разработчику; одинаковые подряд не повторяются.
+let lastPageError = '';
+const reportPageError = (text) => {
+  if (!text || text === lastPageError) return;
+  lastPageError = text;
+  api.logError?.(text);
+};
+window.addEventListener('error', (e) => reportPageError(`${e.message} @ ${String(e.filename ?? '').split('/').pop()}:${e.lineno}:${e.colno} ${e.error?.stack ?? ''}`));
+window.addEventListener('unhandledrejection', (e) => reportPageError(`promise: ${e.reason?.stack ?? e.reason}`));
 
 start();
 setInterval(tick, 1000);

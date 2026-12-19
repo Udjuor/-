@@ -397,6 +397,7 @@ dialog::backdrop { background: var(--backdrop); }
 
 .targets { display: flex; flex-wrap: wrap; gap: .4rem; }
 .targets button { padding: 0 1rem; border: .05rem solid var(--border); background: var(--btn); }
+.targets button.primary { border-color: rgb(240 246 252 / .1); background: var(--success-emphasis); color: #fff; font-weight: 600; }
 .targets button[aria-pressed="true"] { border-color: var(--accent-emphasis); background: var(--accent-emphasis); color: #fff; font-weight: 600; }
 
 .conflicts { grid-column: span 6; padding: .7rem .9rem; border: .05rem solid var(--attention-border); border-radius: .3rem; background: var(--attention-subtle); }
@@ -1336,3 +1337,9 @@ dialog.studio { width: min(96vw, 1500px); }
 
 .studiograde { display: inline-block; margin-left: .4rem; padding: 0 .45rem; border-radius: 1rem; font-size: .8rem; font-weight: 600; vertical-align: middle; white-space: nowrap; }
 .studiocard .studiograde { margin: .25rem 0 0; justify-self: start; }
+
+.devproblems { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.devproblems li { padding: .6rem .8rem; border: .05rem solid var(--border); border-left: .3rem solid var(--fg-muted); border-radius: .4rem; }
+.devproblems li[data-level="Критично"] { border-left-color: #da3633; }
+.devproblems li[data-level="Важно"] { border-left-color: #d29922; }
+.devtext pre { max-height: 50vh; overflow: auto; padding: .8rem; border-radius: .4rem; background: var(--canvas); white-space: pre-wrap; font-size: .85rem; }

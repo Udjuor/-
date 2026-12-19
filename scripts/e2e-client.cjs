@@ -307,7 +307,13 @@ const today = (() => {
   await page.waitForSelector('#preferences[open]');
   assert.equal(await page.locator('#s-name, #s-key, #s-peers, #s-all').count(), 0);
   assert.match(await page.textContent('#preferences'), /клиент для панелей/);
-  await page.click('#preferences [aria-label=Закрыть]');
+  // Отчёт для разработчика есть и на панели, но фамилии там всегда скрыты.
+  await page.click('#s-devreport-open');
+  await page.waitForSelector('#devreport[open] #devreport-problems');
+  assert.equal(await page.locator('#devreport-anon').count(), 0, 'на панели фамилии не открыть');
+  assert.doesNotMatch(await page.textContent('#devreport .devtext pre'), /Иванов|Петров|Сидоров/);
+  assert.equal(await page.locator('#open-devreport:visible').count(), 0, 'в меню панели раздела нет');
+  await page.click('#devreport [aria-label=Закрыть]');
 
   // Индикатор связи есть и на панели: без ключа — «Обмен выключен», проверка объясняет почему.
   await page.waitForSelector('#net[data-level="off"]:has-text("Обмен выключен")');

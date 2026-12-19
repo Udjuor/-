@@ -1635,6 +1635,24 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await shot('journal');
   await page.click('#journal [aria-label=Закрыть]');
 
+  // Отчёт для разработчика: несостыковки, заполнение по преподавателям, ошибки; фамилии скрыты, пока не снять галочку.
+  await page.evaluate(() => window.calendar.logError('e2e: проверочная ошибка страницы'));
+  await openSection('#open-devreport');
+  await page.waitForSelector('#devreport[open] #devreport-problems');
+  await page.waitForSelector('#devreport #devreport-teachers');
+  const devText = await page.textContent('#devreport .devtext pre');
+  assert.match(devText, /# Kerdiis: отчёт для разработчика/);
+  assert.match(devText, /проверочная ошибка страницы/, 'ошибки страницы попадают в отчёт');
+  assert.match(devText, /Что было в версиях/);
+  assert.doesNotMatch(devText, /Иванов|Петров/, 'фамилии скрыты');
+  const devSettings = await page.evaluate(() => window.calendar.getSettings());
+  if (devSettings.syncKey) assert.ok(!devText.includes(devSettings.syncKey), 'ключа сети нет');
+  await shot('devreport');
+  await page.uncheck('#devreport-anon');
+  await page.waitForFunction(() => /Внимание: в отчёте настоящие фамилии/.test(document.querySelector('#devreport .devtext pre')?.textContent ?? ''));
+  await page.check('#devreport-anon');
+  await page.click('#devreport [aria-label=Закрыть]');
+
   // Преподаватель на своём занятии: начать, отметить всех, снять отсутствующих, опоздавший по факту прихода.
   await page.evaluate((date) => window.calendar.save({
     title: 'Пара преподавателя', type: 'lesson', date, start: '11:30', end: '13:00', participants: ['Ефимов Глеб', 'Жукова Нина', 'Зайцев Олег', 'Ильина Вера'], devices: [],

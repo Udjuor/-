@@ -1,5 +1,6 @@
 'use strict';
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
+const os = require('node:os');
 const { execFile } = require('node:child_process');
 const { existsSync, readFileSync } = require('node:fs');
 const fs = require('node:fs/promises');
@@ -98,6 +99,39 @@ let edition = 'client';
 let sync = null;
 let syncProblem = null;
 let sitim = null;
+const startedAt = new Date();
+
+/*
+ * Журнал ошибок для отчёта разработчику: последние 200 строк в logs/errors.log.
+ * Пишутся непредвиденные ошибки основного процесса, страницы и ответов IPC; ожидаемые отказы
+ * (конфликт версий, неверные данные, «только для преподавателя») сюда не попадают.
+ */
+const ERROR_LINES = 200;
+const errorLog = () => path.join(homeDir(), 'logs', 'errors.log');
+let errorQueue = Promise.resolve();
+function logError(source, error) {
+  const text = String(error?.stack ?? error?.message ?? error ?? '').replace(/\s+/g, ' ').slice(0, 600);
+  const line = `${new Date().toISOString()} [${source}] v${app.getVersion()} ${text}`;
+  errorQueue = errorQueue.then(async () => {
+    try {
+      await fs.mkdir(path.dirname(errorLog()), { recursive: true });
+      const old = existsSync(errorLog()) ? (await fs.readFile(errorLog(), 'utf8')).split('\n').filter(Boolean) : [];
+      await fs.writeFile(errorLog(), `${[...old, line].slice(-ERROR_LINES).join('\n')}\n`, 'utf8');
+    } catch {
+      // Журнал — вспомогательный: если папка недоступна, программа работает дальше.
+    }
+  });
+  return errorQueue;
+}
+async function recentErrors(limit = 50) {
+  try {
+    return (await fs.readFile(errorLog(), 'utf8')).split('\n').filter(Boolean).slice(-limit).reverse();
+  } catch {
+    return [];
+  }
+}
+process.on('uncaughtExceptionMonitor', (err) => { logError('main', err); });
+process.on('unhandledRejection', (err) => { logError('main-promise', err); });
 
 
 async function restartSync() {
@@ -153,6 +187,7 @@ function createWindow() {
   // Панель работает днями без присмотра: упавшая страница должна подняться сама.
   win.webContents.on('render-process-gone', (_event, details) => {
     console.error('Страница завершилась:', details.reason);
+    if (details.reason !== 'clean-exit') logError('page-gone', details.reason);
     if (details.reason !== 'clean-exit' && !win.isDestroyed()) win.reload();
   });
   win.on('closed', () => {
@@ -166,6 +201,8 @@ async function respond(work) {
   try {
     return { ok: true, value: await work() };
   } catch (err) {
+    // Без кода — непредвиденная ошибка (сбой записи, исключение): её видно в отчёте разработчику.
+    if (!err.code || ['io', 'EACCES', 'EPERM', 'ENOENT', 'EBUSY'].includes(err.code)) logError('ipc', err);
     return { ok: false, code: err.code || 'io', message: err.message };
   }
 }
@@ -716,6 +753,52 @@ function registerHandlers() {
   }));
   // Код вводят в настройках версии для преподавателей и в мастере первого запуска (в том числе на панели).
   ipcMain.handle('access:apply', (_e, code) => (config.setupDone ? managed : respond)(() => applyAccess(String(code ?? '').trim())));
+
+  // Отчёт для разработчика: сведения об устройстве и ошибки. Ключ сети и коды доступа не передаются.
+  ipcMain.handle('devreport:info', async () => {
+    const syncState = sync ? sync.status() : { enabled: false, peers: [], unreachable: [] };
+    const backupLast = (await backupList().catch(() => [])).at(-1);
+    let access = null;
+    try {
+      const policy = await accessPolicy();
+      const current = new Access(config.access);
+      access = { enabled: Boolean(policy?.enabled), full: current.full && current.matches(policy), grants: current.full ? [] : [...current.grants.keys()] };
+    } catch {
+      access = null;
+    }
+    const skew = syncState.clockSkew?.ms;
+    return {
+      version: app.getVersion(),
+      edition,
+      platform: process.platform,
+      osRelease: os.release(),
+      arch: process.arch,
+      electron: process.versions.electron,
+      deviceName: config.deviceName,
+      lang: config.lang,
+      uiSize: config.uiSize,
+      hasKey: Boolean(config.syncKey),
+      access,
+      sync: { enabled: Boolean(sync), peers: syncState.peers.map((peer) => ({ name: peer.name, version: peer.version })), unreachable: syncState.unreachable, lastOkAt: syncState.lastOkAt ?? null, problem: syncProblem },
+      clockSkew: Number.isFinite(skew) ? Math.round(skew / 60000) : null,
+      backup: { last: backupLast ? backupLast.slice(BACKUP_PREFIX.length) : null, sameDisk: path.parse(path.resolve(config.backupDir)).root.toLowerCase() === path.parse(path.resolve(config.dataDir)).root.toLowerCase() },
+      summary: { auto: config.summaryAuto },
+      sitim: sitim ? { on: Boolean(config.sitimCode), ok: sitim.status()?.ok ?? null } : { on: false },
+      startedAt: startedAt.toISOString().slice(0, 16).replace('T', ' '),
+      errors: await recentErrors(),
+    };
+  });
+  ipcMain.handle('devreport:save', (_e, fileName, text) => respond(async () => {
+    const result = await dialog.showSaveDialog(win, {
+      defaultPath: path.join(app.getPath('documents'), String(fileName ?? 'kerdiis-report.md').replace(/[\\/:*?"<>|\r\n]/g, ' ').trim().slice(0, 120)),
+      filters: [{ name: 'Markdown', extensions: ['md'] }, { name: 'Text', extensions: ['txt'] }],
+    });
+    if (result.canceled) return null;
+    await fs.writeFile(result.filePath, String(text ?? ''), 'utf8');
+    shell.showItemInFolder(result.filePath);
+    return path.basename(result.filePath);
+  }));
+  ipcMain.handle('devlog:add', (_e, message) => logError('page', String(message ?? '').slice(0, 600)));
 
   ipcMain.handle('settings:get', () => ({
     deviceId: config.deviceId,
