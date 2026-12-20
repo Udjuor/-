@@ -1,5 +1,13 @@
 export default {
   "strings": {
+    "главный": "main",
+    "Главный": "Main",
+    "Преподавателя": "Teacher's",
+    "Компьютер в ПЦК": "Computer role",
+    "Панель хранит только прошлую и следующую неделю, грейд получает с главного компьютера.": "A panel keeps only last and next week and gets the grade from the main computer.",
+    "Главный включён весь день и хранит всю историю, по нему считается грейд. Компьютер преподавателя хранит текущий семестр: старое уходит с него через две недели после обмена с главным. Главным должен быть один компьютер.": "The main computer is on all day, keeps the whole history and calculates the grade. A teacher's computer keeps the current semester: older data leaves it two weeks after a sync with the main one. Only one computer should be main.",
+    "Баллы посчитал главный компьютер «{0}», {1}.": "Points calculated by the main computer \"{0}\", {1}.",
+    "Здесь последние две недели. Расчёт за всё обучение — на главном компьютере.": "Last two weeks shown. The full calculation is on the main computer.",
     "Сам": "Auto",
     "Включён": "On",
     "Выключен": "Off",

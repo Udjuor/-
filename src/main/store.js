@@ -671,6 +671,59 @@ function normalizeSkin(raw) {
   return { id: SKIN_ID, kind: 'skin', mode: raw.mode, updatedAt: String(raw.updatedAt ?? ''), updatedBy: String(raw.updatedBy ?? '') };
 }
 
+/**
+ * Грейд, посчитанный главным компьютером по всей истории. Панели и компьютеры преподавателей
+ * хранят не всю историю и показывают баллы из этой записи.
+ */
+const GRADES_ID = '5c1a7e00-0000-4000-8000-000000000002';
+const GRADE_KEYS = ['day', 'late', 'absent', 'task', 'taskLate', 'taskMissed', 'event', 'role', 'practice', 'manual', 'reward', 'conduct'];
+const MAX_GRADE_ROWS = 3000;
+
+function cleanGradeRow(raw) {
+  const name = String(raw?.name ?? '').trim().slice(0, 120);
+  const points = Number(raw?.points);
+  if (!name || !Number.isFinite(points)) return null;
+  const int = (value) => (Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0);
+  const breakdown = Object.fromEntries(GRADE_KEYS.map((key) => [key, int(raw.breakdown?.[key])]));
+  const day = (value) => (DATE_RE.test(String(value ?? '')) ? String(value) : '');
+  return {
+    name,
+    group: String(raw.group ?? '').slice(0, 40),
+    points: Math.max(0, Math.round(points)),
+    level: String(raw.level ?? '').slice(0, 40),
+    breakdown,
+    levelUps: (Array.isArray(raw.levelUps) ? raw.levelUps : []).slice(-10)
+      .map((item) => ({ level: String(item?.level ?? '').slice(0, 40), date: day(item?.date) })).filter((item) => item.level && item.date),
+    // Последние дни расчёта: для сигналов о падении баллов.
+    history: (Array.isArray(raw.history) ? raw.history : []).slice(-14)
+      .filter((item) => day(item?.date))
+      .map((item) => ({
+        date: item.date,
+        sum: int(item.sum),
+        before: int(item.before),
+        after: int(item.after),
+        lost: int(item.lost),
+        items: (Array.isArray(item.items) ? item.items : []).slice(0, 20)
+          .map((change) => ({ kind: String(change?.kind ?? '').slice(0, 20), points: int(change?.points), title: String(change?.title ?? '').slice(0, 120) })),
+      })),
+    earned: int(raw.earned),
+    lost: int(raw.lost),
+  };
+}
+
+function normalizeGrades(raw) {
+  if (String(raw.id) !== GRADES_ID || !STAMP_RE.test(String(raw.at ?? '')) || !Array.isArray(raw.rows)) return null;
+  return {
+    id: GRADES_ID,
+    kind: 'grades',
+    at: raw.at,
+    by: String(raw.by ?? '').slice(0, 80),
+    rows: raw.rows.slice(0, MAX_GRADE_ROWS).map(cleanGradeRow).filter(Boolean),
+    updatedAt: String(raw.updatedAt ?? ''),
+    updatedBy: String(raw.updatedBy ?? ''),
+  };
+}
+
 function normalizeRecord(raw) {
   if (raw && raw.deleted === true) {
     const id = String(raw.id ?? '');
@@ -682,6 +735,7 @@ function normalizeRecord(raw) {
   if (raw?.kind === 'change') return normalizeChange(raw);
   if (raw?.kind === 'proposal') return normalizeProposal(raw);
   if (raw?.kind === 'skin') return normalizeSkin(raw);
+  if (raw?.kind === 'grades') return normalizeGrades(raw);
   if (raw?.kind === 'presence') return normalizePresence(raw);
   if (raw?.kind === 'portal') return normalizePortal(raw);
   return raw?.kind ? normalizeRef(raw) : normalizeEvent(raw);
@@ -772,6 +826,24 @@ class EventStore {
     if (!record) throw new StoreError('invalid', 'Неверный скин');
     await this.write(record);
     return record.mode;
+  }
+
+  /* Грейд с главного компьютера */
+
+  async grades() {
+    return (await this.records()).find((record) => record.id === GRADES_ID && !record.deleted) ?? null;
+  }
+
+  /** Сохраняет грейд, только если баллы изменились: запись большая и расходится по всей сети. */
+  async setGrades(rows, by) {
+    const current = await this.grades();
+    const at = new Date(this.clock()).toISOString();
+    const record = normalizeGrades({ id: GRADES_ID, kind: 'grades', at, by, rows, updatedAt: nextStamp(current?.updatedAt), updatedBy: this.deviceId });
+    if (!record) throw new StoreError('invalid', 'Неверный грейд');
+    const same = current && JSON.stringify(current.rows) === JSON.stringify(record.rows);
+    if (same) return false;
+    await this.write(record);
+    return true;
   }
 
   /* Изменения с панели на утверждение */

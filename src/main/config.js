@@ -36,6 +36,7 @@ function saveConfig(homeDir, config) {
     `theme=${config.theme}`,
     `uiSize=${config.uiSize}`,
     `lightMode=${config.lightMode}`,
+    `tier=${config.tier}`,
     `lang=${config.lang}`,
     `setupDone=${config.setupDone ? 1 : 0}`,
     `memoFrom=${config.memoFrom}`,
@@ -81,6 +82,9 @@ function loadConfig(homeDir) {
     uiSize: ['small', 'medium', 'large'].includes(values.uiSize) ? values.uiSize : 'medium',
     // Лёгкий режим для слабых компьютеров: без анимаций и праздничного оформления.
     lightMode: ['auto', 'on', 'off'].includes(values.lightMode) ? values.lightMode : 'auto',
+    // Уровень компьютера преподавателей: главный хранит всё, преподавательский — текущий семестр.
+    // Панель (клиентская редакция) всегда хранит только ближние недели.
+    tier: values.tier === 'teacher' ? 'teacher' : 'main',
     // Уже работающие устройства остаются на русском, новые определяют язык по Windows.
     // Мастер первого запуска: не для работающих устройств и не для установки с готовым ключом.
     setupDone: values.setupDone === undefined ? Boolean(values.deviceId || values.syncKey) : values.setupDone === '1',

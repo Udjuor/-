@@ -14,7 +14,11 @@ const shots = path.resolve(process.env.SHOTS || 'shots');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cal-e2e-'));
 const eventsDir = path.join(home, 'data', 'events');
 // Записи без журнала изменений: он лежит в той же папке.
-const dataFiles = () => fs.readdirSync(eventsDir).filter((name) => !JSON.parse(fs.readFileSync(path.join(eventsDir, name), 'utf8')).kind?.startsWith('change')).length;
+// Журнал изменений и грейд, который главный компьютер сам пересчитывает, не считаются.
+const dataFiles = () => fs.readdirSync(eventsDir).filter((name) => {
+  const kind = JSON.parse(fs.readFileSync(path.join(eventsDir, name), 'utf8')).kind ?? '';
+  return !kind.startsWith('change') && kind !== 'grades';
+}).length;
 fs.mkdirSync(eventsDir, { recursive: true });
 fs.mkdirSync(shots, { recursive: true });
 

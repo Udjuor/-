@@ -136,6 +136,11 @@ process.on('uncaughtExceptionMonitor', (err) => { logError('main', err); });
 process.on('unhandledRejection', (err) => { logError('main-promise', err); });
 
 
+/** Уровень этого устройства в иерархии ПЦК (tier.js). */
+function deviceTier() {
+  return edition === 'client' ? 'panel' : config.tier;
+}
+
 async function restartSync() {
   const previous = sync;
   sync = null;
@@ -152,6 +157,7 @@ async function restartSync() {
     version: app.getVersion(),
     edition,
     access: new Access(config.access),
+    tier: deviceTier,
   });
   try {
     await node.start();
@@ -886,6 +892,7 @@ function registerHandlers() {
     theme: config.theme,
     uiSize: config.uiSize,
     lightMode: config.lightMode,
+    tier: deviceTier(),
     lang: config.lang,
     setupDone: config.setupDone,
     memoFrom: config.memoFrom,
@@ -943,6 +950,27 @@ function registerHandlers() {
     app.relaunch();
     app.exit(0);
   });
+
+  ipcMain.handle('tier:set', (_e, tier) => managed(async () => {
+    if (!['main', 'teacher'].includes(tier)) throw Object.assign(new Error('bad tier'), { code: 'invalid' });
+    config = { ...config, tier };
+    saveConfig(homeDir(), config);
+    sync?.hello();
+    return tier;
+  }));
+
+  // Грейд считает главный компьютер по всей истории, остальные показывают его итог.
+  ipcMain.handle('grades:get', () => respond(() => store.grades()));
+  ipcMain.handle('grades:publish', (_e, rows) => respond(async () => {
+    if (deviceTier() !== 'main' || !Array.isArray(rows)) return false;
+    // При разделении по ПЦК без полного доступа видна не вся история: такой грейд неполный.
+    const policy = await accessPolicy();
+    const access = new Access(config.access);
+    if (policy?.enabled && !(access.full && access.matches(policy))) return false;
+    const changed = await store.setGrades(rows, config.deviceName);
+    if (changed) sync?.nudge();
+    return changed;
+  }));
 
   ipcMain.handle('light:set', (_e, lightMode) => respond(() => {
     if (!['auto', 'on', 'off'].includes(lightMode)) return;

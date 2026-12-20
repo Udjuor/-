@@ -523,6 +523,7 @@ async function refresh() {
   await loadDevices();
   await loadProposals();
   await loadSkin();
+  await loadGrades();
   refreshTicker();
   refreshGear();
   if ($('journal').open) loadJournal();
@@ -5198,12 +5199,14 @@ function peerStatus(peer) {
   return last && peer.status !== 'wrong-key' ? t('{0}, последний обмен {1}', [STATUS[peer.status], last]) : STATUS[peer.status];
 }
 
+const TIER_NAMES = { main: t('главный'), teacher: t('преподаватель'), panel: t('панель') };
+
 function deviceList(status) {
   if (!status.enabled) {
     return [h('p', { class: 'help' }, PROBLEMS[status.problem] ?? t('Введите ключ сети, чтобы включить обмен.'))];
   }
   const rows = [
-    ...status.peers.map((peer) => h('li', {}, h('strong', {}, peer.name), h('span', {}, peerStatus(peer)))),
+    ...status.peers.map((peer) => h('li', {}, h('strong', {}, peer.tier ? `${peer.name} · ${TIER_NAMES[peer.tier]}` : peer.name), h('span', {}, peerStatus(peer)))),
     ...status.unreachable.map((peer) => h('li', {}, h('strong', {}, peer.address), h('span', {}, STATUS[peer.status] ?? t('Нет связи')))),
   ];
   return [
@@ -5572,6 +5575,22 @@ async function openSettings() {
     lightNow.textContent = `${isLight() ? t('Сейчас лёгкий режим включён.') : t('Сейчас лёгкий режим выключен.')} ${t('Ядер: {0}, памяти: {1} ГБ.', [cores || '?', memory || '?'])}`;
   };
   drawLight();
+  // Уровень компьютера: главный хранит всё, преподавательский — текущий семестр. Панель — всегда ближние недели.
+  const tierRow = h('div', { class: 'targets', role: 'group', 'aria-labelledby': 'l-tier' });
+  const tierMessage = h('p', { class: 'message error' });
+  const drawTier = () => tierRow.replaceChildren(...[['main', t('Главный')], ['teacher', t('Преподавателя')]].map(([id, label]) =>
+    h('button', {
+      type: 'button',
+      'aria-pressed': String(state.settings.tier === id),
+      onclick: async () => {
+        const result = await api.setTier(id);
+        tierMessage.textContent = result.ok ? '' : storeMessage(result);
+        if (!result.ok) return;
+        state.settings = { ...state.settings, tier: id };
+        drawTier();
+      },
+    }, label)));
+  drawTier();
   const message = h('p', { class: 'message error' });
   const devices = h('div', { id: 's-devices' });
   const drawDevices = async () => devices.replaceChildren(...deviceList(await api.syncStatus()));
@@ -5620,6 +5639,15 @@ async function openSettings() {
         lightRow,
         h('p', { class: 'help' }, t('Для слабых компьютеров и панелей: без анимаций, гирлянды и снега. «Сам» включает его, если ядер не больше двух или памяти не больше 4 ГБ.')),
         lightNow),
+      isClient()
+        ? h('div', { class: 'setting field' },
+          h('span', { class: 'label' }, t('Компьютер в ПЦК')),
+          h('p', { class: 'help', id: 's-tier-panel' }, t('Панель хранит только прошлую и следующую неделю, грейд получает с главного компьютера.')))
+        : h('div', { class: 'setting field' },
+          h('span', { class: 'label', id: 'l-tier' }, t('Компьютер в ПЦК')),
+          tierRow,
+          h('p', { class: 'help' }, t('Главный включён весь день и хранит всю историю, по нему считается грейд. Компьютер преподавателя хранит текущий семестр: старое уходит с него через две недели после обмена с главным. Главным должен быть один компьютер.')),
+          tierMessage),
       roomPicker('s-room'),
       ...(isClient() ? [] : [
       h('div', { class: 'setting field' },
@@ -6127,9 +6155,44 @@ function drawChronicle() {
 /* Грейд студентов */
 
 let gradeCache = { key: null, rows: [] };
+let gradesPublishedAt = 0;
+
+/** Главный ли это компьютер: он хранит всю историю и считает грейд для остальных. */
+const isMain = () => (state.settings?.tier ?? 'main') === 'main';
+
+/**
+ * Грейд с главного компьютера. Панели и компьютеры преподавателей хранят не всю историю,
+ * поэтому показывают его. Главный раз в две минуты рассылает свой расчёт, если баллы изменились.
+ */
+async function loadGrades() {
+  if (isMain()) {
+    if (Date.now() - gradesPublishedAt < 2 * 60_000 || !state.allEvents.length) return;
+    gradesPublishedAt = Date.now();
+    await api.publishGrades(currentGrades());
+    return;
+  }
+  const result = await api.grades();
+  const snapshot = result.ok ? result.value : null;
+  if (snapshot?.at !== state.gradeSnapshot?.at) state.gradeSnapshot = snapshot;
+}
+
+/** Баллы из записи главного компьютера, с тем, сколько осталось до следующего звания. */
+function snapshotGrades(snapshot) {
+  return snapshot.rows.map((row) => {
+    const next = GRADE_LEVELS.find((item) => item.from > row.points) ?? null;
+    return { ...row, next: next ? { name: next.name, need: next.from - row.points } : null };
+  }).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, 'ru'));
+}
+
+/** Грейд взят с главного компьютера: подробный расчёт по дням есть только там. */
+const gradesFromMain = () => !isMain() && Boolean(state.gradeSnapshot?.rows?.length);
 
 /** Баллы всех студентов за текущий семестр. Пересчёт — только когда поменялись события, отметки или день. */
 function currentGrades() {
+  if (gradesFromMain()) {
+    if (gradeCache.key !== state.gradeSnapshot) gradeCache = { key: state.gradeSnapshot, rows: snapshotGrades(state.gradeSnapshot) };
+    return gradeCache.rows;
+  }
   const clock = now();
   const key = [state.allEvents, state.attendance, state.directory, clock.iso, clock.time.slice(0, 4)];
   if (gradeCache.key && key.every((part, i) => part === gradeCache.key[i])) return gradeCache.rows;
@@ -6268,6 +6331,7 @@ function drawGrades() {
       canManage() && inGroup.length > 0 && gradeFlagBar(inGroup),
       h('p', { class: 'help' }, t('Рейтинг за всё обучение, без сброса по семестрам: учёт с {0}. День на парах +1, прогул −4, опоздание −2, работа сдана в срок +3 (долгая, например монтаж, +8), после срока +1, не сдана в срок −2, мероприятие +5 и ещё +2 за роль, практика +2. Ниже нуля баллы не опускаются.', [shortDay(from)])),
       h('p', { class: 'help' }, GRADE_LEVELS.map((level) => t('{0} — от {1}', [gradeName(level.name), level.from])).join(' · ')),
+      gradesFromMain() && h('p', { class: 'help', id: 'gr-from-main' }, t('Баллы посчитал главный компьютер «{0}», {1}.', [state.gradeSnapshot.by, stampText(state.gradeSnapshot.at)])),
       rows.length
         ? h('div', { class: 'tablewrap' }, h('table', { class: 'gradetable' },
           h('thead', {}, h('tr', {}, ['№', canManage() ? t('Флажки') : null, t('Студент'), t('Группа'), t('Звание'), t('Баллы'), t('До следующего'), t('Дни'), t('Прогулы'), t('Опоздания'), t('Задания'), t('Мероприятия'), t('Практика'), t('Поощрения'), t('Поведение'), canManage() ? '' : null].filter((name) => name !== null)
@@ -6375,6 +6439,7 @@ function openCalc(name) {
         h('p', { class: 'help' }, t('За всё обучение, с {0}. Баллы считаются по дням и не опускаются ниже нуля: минус, который увёл бы сумму ниже нуля, не засчитывается.', [shortDate(from)]))),
       closeButton(dialog)),
     h('div', { class: 'sheetbody' },
+      gradesFromMain() && h('p', { class: 'help' }, t('Здесь последние две недели. Расчёт за всё обучение — на главном компьютере.')),
       h('p', { class: 'calctotal' }, t('Итого: {0} — {1}', [row.points, gradeName(row.level)])),
       row.points === 0 && row.history.length > 0 && h('p', { class: 'calcwhy' }, zeroDay
         ? t('Почему 0: последний раз сумма упёрлась в ноль {0}, и с тех пор минусов было не меньше, чем плюсов. Подробности — по дням ниже.', [shortDate(zeroDay.date)])
