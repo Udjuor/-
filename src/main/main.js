@@ -885,6 +885,7 @@ function registerHandlers() {
     showAll: config.showAll,
     theme: config.theme,
     uiSize: config.uiSize,
+    lightMode: config.lightMode,
     lang: config.lang,
     setupDone: config.setupDone,
     memoFrom: config.memoFrom,
@@ -942,6 +943,12 @@ function registerHandlers() {
     app.relaunch();
     app.exit(0);
   });
+
+  ipcMain.handle('light:set', (_e, lightMode) => respond(() => {
+    if (!['auto', 'on', 'off'].includes(lightMode)) return;
+    config = { ...config, lightMode };
+    saveConfig(homeDir(), config);
+  }));
 
   ipcMain.handle('size:set', (_e, uiSize) => respond(() => {
     if (!['small', 'medium', 'large'].includes(uiSize)) return;

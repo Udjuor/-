@@ -42,3 +42,14 @@ test('у каждого скина есть фигура, цвета, даты �
   assert.equal(points.length, 20);
   assert.match(path, /^M0 2 Q/);
 });
+
+test('лёгкий режим: сам включается на слабом компьютере', async () => {
+  const { lightActive } = await import('../src/renderer/skins.mjs');
+  assert.equal(lightActive('on', { cores: 16, memory: 8 }), true);
+  assert.equal(lightActive('off', { cores: 2, memory: 2 }), false);
+  assert.equal(lightActive('auto', { cores: 2, memory: 8 }), true);
+  assert.equal(lightActive('auto', { cores: 8, memory: 4 }), true);
+  assert.equal(lightActive('auto', { cores: 8, memory: 8 }), false);
+  // Браузер не сообщил железо — режим не включаем вслепую.
+  assert.equal(lightActive('auto', {}), false);
+});

@@ -5,7 +5,7 @@ import {
   monthWeeks, nameKey, inRoom, roomDay, roomOf, placeConflicts, disciplineTitle, teacherReport, teacherNames, personKey, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
 } from './logic.mjs';
 
-import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
+import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting, lightActive } from './skins.mjs';
 import { devReport } from './devreport.mjs';
 import { LANGUAGES, locale, t, tp, translatePage } from './i18n.mjs';
 
@@ -3653,7 +3653,8 @@ async function loadSkin() {
 
 /** Включает скин на всём экране: гирлянда под верхней строкой, на Новый год — снег. */
 function applySkin() {
-  const skin = activeSkin(state.skin, now().iso);
+  // В лёгком режиме гирлянды и снега нет: на слабых панелях они тормозят.
+  const skin = isLight() ? null : activeSkin(state.skin, now().iso);
   document.body.dataset.skin = skin?.id ?? '';
   const box = $('garland');
   const width = Math.round(box.parentElement.clientWidth);
@@ -5552,6 +5553,25 @@ async function openSettings() {
       },
     }, label)));
   drawSizes();
+  const lightRow = h('div', { class: 'targets', role: 'group', 'aria-labelledby': 'l-light' });
+  const lightNow = h('p', { class: 'help', id: 's-light-now' });
+  const drawLight = () => {
+    const mode = state.settings.lightMode ?? 'auto';
+    lightRow.replaceChildren(...[['auto', t('Сам')], ['on', t('Включён')], ['off', t('Выключен')]].map(([id, label]) =>
+      h('button', {
+        type: 'button',
+        'aria-pressed': String(mode === id),
+        onclick: async () => {
+          await api.setLight(id);
+          state.settings = { ...state.settings, lightMode: id };
+          applyLight();
+          drawLight();
+        },
+      }, label)));
+    const { cores, memory } = hardware();
+    lightNow.textContent = `${isLight() ? t('Сейчас лёгкий режим включён.') : t('Сейчас лёгкий режим выключен.')} ${t('Ядер: {0}, памяти: {1} ГБ.', [cores || '?', memory || '?'])}`;
+  };
+  drawLight();
   const message = h('p', { class: 'message error' });
   const devices = h('div', { id: 's-devices' });
   const drawDevices = async () => devices.replaceChildren(...deviceList(await api.syncStatus()));
@@ -5595,6 +5615,11 @@ async function openSettings() {
         h('span', { class: 'label', id: 'l-size' }, t('Размер интерфейса')),
         sizeRow,
         h('p', { class: 'help' }, t('Настраивается отдельно на каждом устройстве. Для большой панели подойдёт «Крупный».'))),
+      h('div', { class: 'setting field' },
+        h('span', { class: 'label', id: 'l-light' }, t('Лёгкий режим')),
+        lightRow,
+        h('p', { class: 'help' }, t('Для слабых компьютеров и панелей: без анимаций, гирлянды и снега. «Сам» включает его, если ядер не больше двух или памяти не больше 4 ГБ.')),
+        lightNow),
       roomPicker('s-room'),
       ...(isClient() ? [] : [
       h('div', { class: 'setting field' },
@@ -6902,6 +6927,23 @@ function wire() {
   }
 }
 
+/** Сведения о железе, по которым «авто» решает, включать ли лёгкий режим. */
+function hardware() {
+  return { cores: navigator.hardwareConcurrency || 0, memory: navigator.deviceMemory || 0 };
+}
+
+function isLight() {
+  return lightActive(state.settings?.lightMode ?? 'auto', hardware());
+}
+
+/** Лёгкий режим: без анимаций, теней-переходов и праздничного оформления. */
+function applyLight() {
+  if (isLight()) document.documentElement.dataset.light = '1';
+  else delete document.documentElement.dataset.light;
+  garlandKey = '';
+  applySkin();
+}
+
 function applySize(size) {
   document.documentElement.dataset.size = size;
   render();
@@ -6913,6 +6955,7 @@ async function start() {
   state.settings = await api.getSettings();
   applyEdition();
   applySize(state.settings.uiSize);
+  applyLight();
   api.onChanged(refresh);
   render();
   tick();

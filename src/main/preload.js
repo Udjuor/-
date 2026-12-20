@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('calendar', {
   revealMemo: () => ipcRenderer.invoke('memo:reveal'),
   finishSetup: () => ipcRenderer.invoke('setup:done'),
   setSize: (size) => ipcRenderer.invoke('size:set', size),
+  setLight: (mode) => ipcRenderer.invoke('light:set', mode),
   printPaper: () => ipcRenderer.invoke('paper:print'),
   savePaperPdf: (fileName, title) => ipcRenderer.invoke('paper:pdf', fileName, title),
   savePaperWord: (blocks, fileName, title) => ipcRenderer.invoke('paper:word', blocks, fileName, title),

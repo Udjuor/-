@@ -1,5 +1,13 @@
 export default {
   "strings": {
+    "Сам": "Auto",
+    "Включён": "On",
+    "Выключен": "Off",
+    "Лёгкий режим": "Light mode",
+    "Сейчас лёгкий режим включён.": "Light mode is on now.",
+    "Сейчас лёгкий режим выключен.": "Light mode is off now.",
+    "Ядер: {0}, памяти: {1} ГБ.": "Cores: {0}, memory: {1} GB.",
+    "Для слабых компьютеров и панелей: без анимаций, гирлянды и снега. «Сам» включает его, если ядер не больше двух или памяти не больше 4 ГБ.": "For slow computers and panels: no animations, garland or snow. Auto turns it on with two cores or fewer, or 4 GB of memory or less.",
     "Загружаются все группы: {0}. Выбрать только свои": "All groups are loaded: {0}. Choose only yours",
     "Загружаются группы: {0}": "Groups loaded: {0}",
     "Отметьте группы своего ПЦК: остальные не загружаются, их пары только проверяются на конфликты аудиторий и преподавателей. Выбор запомнится для следующих файлов.": "Mark your department's groups: the others are not loaded, their classes are only checked for room and teacher clashes. The choice is remembered for later files.",

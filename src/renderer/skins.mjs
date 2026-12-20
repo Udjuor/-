@@ -85,3 +85,13 @@ export function garlandLayout(width, spacing = 64, sag = 14) {
   }
   return { path, points };
 }
+
+/**
+ * Включён ли лёгкий режим. «auto» — сам, если компьютер слабый:
+ * не больше двух ядер или не больше 4 ГБ памяти (браузер сообщает память грубо: 0.25–8).
+ */
+export function lightActive(mode, { cores = 0, memory = 0 } = {}) {
+  if (mode === 'on') return true;
+  if (mode === 'off') return false;
+  return (cores > 0 && cores <= 2) || (memory > 0 && memory <= 4);
+}

@@ -35,6 +35,7 @@ function saveConfig(homeDir, config) {
     `showAll=${config.showAll ? 1 : 0}`,
     `theme=${config.theme}`,
     `uiSize=${config.uiSize}`,
+    `lightMode=${config.lightMode}`,
     `lang=${config.lang}`,
     `setupDone=${config.setupDone ? 1 : 0}`,
     `memoFrom=${config.memoFrom}`,
@@ -78,6 +79,8 @@ function loadConfig(homeDir) {
     showAll: values.showAll === '1',
     theme: ['dark', 'light', 'system'].includes(values.theme) ? values.theme : 'dark',
     uiSize: ['small', 'medium', 'large'].includes(values.uiSize) ? values.uiSize : 'medium',
+    // Лёгкий режим для слабых компьютеров: без анимаций и праздничного оформления.
+    lightMode: ['auto', 'on', 'off'].includes(values.lightMode) ? values.lightMode : 'auto',
     // Уже работающие устройства остаются на русском, новые определяют язык по Windows.
     // Мастер первого запуска: не для работающих устройств и не для установки с готовым ключом.
     setupDone: values.setupDone === undefined ? Boolean(values.deviceId || values.syncKey) : values.setupDone === '1',
