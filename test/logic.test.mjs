@@ -1159,3 +1159,25 @@ test('экран аудитории: пары по названию, друго�
   ];
   assert.deepEqual(roomDay(events, room, '2026-12-21').map((event) => event.id), ['a', 'b']);
 });
+
+test('конфликты места: занятая аудитория, поток, место вне колледжа, дисциплина не в своей аудитории', () => {
+  const rooms = [{ name: '216', aliases: ['Зал 216'] }, { name: 'Стадион', outside: true }, { name: 'ф/с' }];
+  const disciplines = [{ name: 'Физическая культура', rooms: ['ф/с', 'Стадион'] }];
+  const base = { id: 'new', type: 'lesson', date: '2026-12-21', start: '09:00', end: '10:30', title: 'История', responsible: 'Иванов И.И.', participants: [] };
+  const other = { id: 'x', type: 'lesson', date: '2026-12-21', start: '10:00', end: '11:30', title: 'Химия', responsible: 'Петров П.П.', place: 'Зал 216', participants: [], equipment: [] };
+  const found = L.placeConflicts({ ...base, place: '216' }, [other], { rooms, disciplines });
+  assert.deepEqual(found.map((item) => [item.kind, item.name, item.event.id]), [['room', '216', 'x']]);
+  // Поток: та же пара у того же преподавателя.
+  assert.equal(L.placeConflicts({ ...base, place: '216' }, [{ ...other, title: 'История', responsible: 'Иванов И.И.' }], { rooms }).length, 0);
+  // Отменённое и другое время не мешают.
+  assert.equal(L.placeConflicts({ ...base, place: '216' }, [{ ...other, cancelled: true }], { rooms }).length, 0);
+  assert.equal(L.placeConflicts({ ...base, place: '216', end: '09:45' }, [other], { rooms }).length, 0);
+  // Вне колледжа не проверяется.
+  assert.equal(L.placeConflicts({ ...base, place: 'Стадион' }, [{ ...other, place: 'Стадион' }], { rooms }).length, 0);
+  // Дисциплина только в своих аудиториях.
+  const pe = { ...base, title: 'Физическая культура' };
+  assert.deepEqual(L.placeConflicts({ ...pe, place: '216' }, [], { rooms, disciplines }).map((item) => item.kind), ['discipline-room']);
+  assert.equal(L.placeConflicts({ ...pe, place: 'ф/с' }, [], { rooms, disciplines }).length, 0);
+  assert.equal(L.placeConflicts({ ...pe, title: 'Физическая культура — экзамен', place: 'Стадион' }, [], { rooms, disciplines }).length, 0);
+  assert.equal(L.placeConflicts({ ...pe, type: 'event', place: '216' }, [], { rooms, disciplines }).length, 0);
+});

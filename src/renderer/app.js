@@ -2,7 +2,7 @@ import { CANCEL_REASONS, JOURNAL_ACTIONS, JOURNAL_FIELD_LABELS, SIGNAL_ABSENT_WE
 import { qrPath } from './qr.mjs';
 import {
   ABSENCE_REASONS, ABSENT_FROM_MINUTE, EVENT_TYPES, STUDY_DAY, isAllDay, MAX_REPEATS, REPEATS, practiceSpan, repeatDates, seriesFrom, LATE_FROM_MINUTE, actualStart, countsLateness, startDelay, OWN_CAMERA, activeNotices, addDays, addMonths, buildReport, busyFrom, TEMPLATE_FIELDS, deadlineAlerts, deadlineList, deadlineState, equipmentCount, equipmentGroup, equipmentLabel, equipmentNow, groupEquipment, EQUIPMENT_GROUPS, OTHER_EQUIPMENT_GROUP, eventState, eventsOn, findConflicts, freeStock, fromISO, groupMembers, memoApplies, memoData, fromMinutes, hourRange, layoutDay,
-  monthWeeks, nameKey, inRoom, roomDay, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
+  monthWeeks, nameKey, inRoom, roomDay, roomOf, placeConflicts, disciplineTitle, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
 } from './logic.mjs';
 
 import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
@@ -1215,7 +1215,11 @@ async function openForm(source = {}) {
     type: 'button',
     class: `t-${id}`,
     'aria-pressed': String(draft.type === id),
-    onclick: () => { draft.type = id; drawTypes(); showPrep(); showDeadline(); showRepeat(); drawRoles(); drawHints(); drawDecisions(); updateConflicts(); },
+    onclick: () => {
+      draft.type = id; drawTypes(); showPrep(); showDeadline(); showRepeat(); drawRoles(); drawHints(); drawDecisions(); updateConflicts();
+      // В анкете выбор типа — ответ на первый вопрос: сразу следующий шаг.
+      if (wizardOn && stepIndex === 0) go(1);
+    },
   }, t(label))));
   drawTypes();
   const typeField = h('div', { class: 'field' }, h('span', { class: 'label', id: 'l-type' }, t('Тип')), typeRow);
@@ -1366,6 +1370,31 @@ async function openForm(source = {}) {
   place.append(attachSuggest(place.querySelector('input'), () => state.allEvents.map((e) => e.place), (value) => {
     $('f-place').value = value;
   }));
+  // Аудитории из справочника кнопками: сначала те, где может идти дисциплина, занятые помечены.
+  const roomChoices = h('div', { class: 'targets roomchoices', role: 'group', 'aria-label': t('Аудитории') });
+  place.append(roomChoices);
+  function drawRoomChoices() {
+    const rooms = refsOf('room');
+    roomChoices.hidden = !rooms.length;
+    if (!rooms.length) return;
+    const event = read();
+    const discipline = refsOf('discipline').find((item) => nameKey(item.name) === nameKey(disciplineTitle(event.title)));
+    const allowed = (room) => discipline?.rooms?.some((name) => inRoom(room, name)) ?? false;
+    const ordered = [...rooms].sort((a, b) => Number(allowed(b)) - Number(allowed(a)) || Number(Boolean(a.outside)) - Number(Boolean(b.outside)) || a.name.localeCompare(b.name, 'ru', { numeric: true }));
+    roomChoices.replaceChildren(...ordered.slice(0, 40).map((room) => {
+      const busy = placeConflicts({ ...event, type: 'event', place: room.name }, state.allEvents, { rooms }).length > 0;
+      return h('button', {
+        type: 'button',
+        class: busy ? 'busy' : allowed(room) ? 'allowed' : '',
+        'aria-pressed': String(inRoom(room, event.place)),
+        title: busy ? t('Занята в это время') : '',
+        onclick: () => { $('f-place').value = room.name; updateConflicts(); },
+      }, busy ? t('{0} · занята', [room.name]) : room.name);
+    }));
+  }
+  const titleList = h('datalist', { id: 'f-titles' }, [...new Set([...refsOf('discipline').map((ref) => ref.name), ...state.allEvents.map((e) => e.title)])].slice(0, 300).map((name) => h('option', { value: name })));
+  title.querySelector('input').setAttribute('list', 'f-titles');
+  title.append(titleList);
   const responsible = field(t('Ответственный'), 'f-responsible', { value: source.responsible ?? '', autocomplete: 'off' }, 'half');
   const responsibleInput = responsible.querySelector('input');
   responsible.append(h('div', { class: 'adder' }, responsibleInput, h('button', {
@@ -1470,8 +1499,13 @@ async function openForm(source = {}) {
     const event = read();
     const found = findConflicts(event, state.allEvents, refsOf('equipment'));
     const lacking = shortages(event, state.allEvents, refsOf('equipment'));
-    conflictBox.hidden = !found.length && !lacking.length;
+    const places = placeConflicts(event, state.allEvents, { rooms: refsOf('room'), disciplines: refsOf('discipline') });
+    conflictBox.hidden = !found.length && !lacking.length && !places.length;
+    drawRoomChoices();
     conflictBox.replaceChildren(
+      places.map((item) => (item.kind === 'room'
+        ? h('p', { class: 'placeclash' }, t('Аудитория {0} занята: {1}', [item.name, eventLabel(item.event)]))
+        : h('p', { class: 'placeclash' }, t('«{0}» проходит только в аудиториях: {1}', [item.name, item.rooms.join(', ')])))),
       found.length > 0 && h('h3', {}, t('Уже заняты в это время')),
       found.length > 0 && h('ul', {}, found.map((c) => h('li', {}, `${c.name}: ${eventLabel(c.event)}`))),
       lacking.length > 0 && h('h3', {}, t('Не хватает техники')),
@@ -1673,6 +1707,98 @@ async function openForm(source = {}) {
     );
   };
 
+  /*
+   * Новое событие — анкета по шагам: один вопрос на экране, лишние для этого типа шаги пропускаются.
+   * Правка открывает всю форму сразу: там обычно меняют одно поле.
+   */
+  const notesField = h('div', { class: 'field' },
+    h('label', { for: 'f-notes' }, t('Примечание')),
+    h('textarea', { id: 'f-notes', maxlength: 2000 }, source.notes ?? ''));
+  const wizard = !source.id;
+  // Преподаватель может открыть всю форму сразу; на его компьютере выбор запоминается, на общей панели — нет.
+  let wizardOn = wizard && (isClient() || localStorage.getItem('formAll') !== '1');
+  const summaryBox = h('dl', { class: 'wizardsummary' });
+  const drawSummary = () => {
+    const event = read();
+    const rows = [
+      [t('Тип'), t(typeName(event.type))],
+      [t('Название'), event.title],
+      [t('Когда'), `${shortDay(event.date)}, ${timeRange(event)}${repeatSelect.value && until.value ? ` · ${tp('events', repeatPlan().length)}` : ''}`],
+      [t('Место'), event.place],
+      [t('Ответственный'), event.responsible],
+      [t('Участники'), event.participants.length ? peopleCount(event.participants.length) : ''],
+      [t('Техника'), event.equipment.join(', ')],
+      [t('Срок сдачи'), event.deadline ? event.deadline.replace('T', ' ') : ''],
+    ].filter(([, value]) => value);
+    summaryBox.replaceChildren(...rows.flatMap(([name, value]) => [h('dt', {}, name), h('dd', {}, value)]));
+  };
+  const stepBox = (question, help, ...items) => h('div', { class: 'fields wizardstep', hidden: true },
+    h('h3', { class: 'stepquestion' }, question), help && h('p', { class: 'help' }, help), ...items);
+  const wizardSteps = wizard ? [
+    { box: stepBox(t('Что создаём?'), null, typeField) },
+    { box: stepBox(t('Как называется?'), t('Для занятия — дисциплина, для задания — что нужно сделать.'), title), check: () => (read().title ? '' : t('Укажите название')) },
+    { box: stepBox(t('Когда?'), null, date, allDayField, from, to, repeat, prep, deadline), check: () => {
+      const event = read();
+      if (!event.date) return t('Укажите дату');
+      return event.start && event.end && event.start < event.end ? '' : t('Окончание должно быть позже начала');
+    } },
+    { box: stepBox(t('Где проходит?'), t('Выберите аудиторию из справочника или напишите место. Занятые в это время аудитории помечены.'), place, offsiteField) },
+    { box: stepBox(t('Кто ответственный?'), null, responsible, unitField) },
+    { box: stepBox(t('Кто участвует?'), null, participants.element, hintBox, rolesBox, decisionsBox) },
+    { box: stepBox(t('Что понадобится?'), t('Техника и панели, на которых показать событие. Можно пропустить.'), equipment.element, ownBox, targets), skip: () => draft.type === 'meeting' },
+    { box: stepBox(t('Всё верно?'), t('Проверьте и сохраните. Вернуться к любому шагу можно кнопкой «Назад».'), summaryBox, notesField), summary: true },
+  ] : [];
+  let stepIndex = 0;
+  const visibleSteps = () => wizardSteps.filter((step) => !step.skip?.());
+  const backButton = h('button', { type: 'button', class: 'plain', id: 'f-back', onclick: () => go(-1) }, t('Назад'));
+  const nextButton = h('button', { type: 'button', class: 'primary', id: 'f-next', onclick: () => go(1) }, t('Далее'));
+  const allButton = h('button', { type: 'button', class: 'plain small', id: 'f-allfields', onclick: () => {
+    if (!isClient()) localStorage.setItem('formAll', wizardOn ? '1' : '0');
+    wizardOn = !wizardOn;
+    stepIndex = 0;
+    showStep();
+  } });
+  function showStep() {
+    if (!wizard) return;
+    allButton.textContent = wizardOn ? t('Вся форма сразу') : t('По шагам');
+    if (!wizardOn) {
+      for (const step of wizardSteps) step.box.hidden = false;
+      drawSummary();
+      $('f-stepcount').replaceChildren(allButton);
+      backButton.hidden = true;
+      nextButton.hidden = true;
+      save.hidden = false;
+      conflictBox.classList.remove('early');
+      updateConflicts();
+      return;
+    }
+    const steps = visibleSteps();
+    const current = steps[stepIndex];
+    for (const step of wizardSteps) step.box.hidden = step !== current;
+    if (current.summary) drawSummary();
+    $('f-stepcount').replaceChildren(t('Шаг {0} из {1}', [stepIndex + 1, steps.length]), ' ', allButton);
+    backButton.hidden = stepIndex === 0;
+    nextButton.hidden = stepIndex === steps.length - 1;
+    save.hidden = !nextButton.hidden;
+    // Конфликты видны с шага «Когда», чтобы не пугать пустой формой.
+    conflictBox.classList.toggle('early', stepIndex < 2);
+    message.textContent = '';
+    updateConflicts();
+    current.box.querySelector('input:not([type=checkbox]):not([hidden]), select, textarea')?.focus();
+  }
+  function go(direction) {
+    const steps = visibleSteps();
+    if (direction > 0) {
+      participants.commit();
+      equipment.commit();
+      const problem = steps[stepIndex].check?.() ?? '';
+      message.textContent = problem;
+      if (problem) return;
+    }
+    stepIndex = Math.max(0, Math.min(steps.length - 1, stepIndex + direction));
+    showStep();
+  }
+
   const form = h('form', {
     novalidate: true,
     class: 'sheetform',
@@ -1682,6 +1808,10 @@ async function openForm(source = {}) {
     },
     onsubmit: async (e) => {
       e.preventDefault();
+      if (wizardOn && stepIndex < visibleSteps().length - 1) {
+        go(1);
+        return;
+      }
       participants.commit();
       equipment.commit();
       const event = read();
@@ -1740,13 +1870,12 @@ async function openForm(source = {}) {
     },
   },
     h('div', { class: 'sheetbody' },
-      h('div', { class: 'fields' },
-        typeField, title, date, allDayField, from, to, repeat, prep, deadline, place, offsiteField, responsible, unitField, targets,
-        participants.element, hintBox, rolesBox, decisionsBox, equipment.element, ownBox, conflictBox,
-        h('div', { class: 'field' },
-          h('label', { for: 'f-notes' }, t('Примечание')),
-          h('textarea', { id: 'f-notes', maxlength: 2000 }, source.notes ?? '')))),
-    h('div', { class: 'sheetfoot' }, save, message));
+      wizard
+        ? [h('p', { class: 'stepcount', id: 'f-stepcount', role: 'status' }), ...wizardSteps.map((step) => step.box), conflictBox]
+        : h('div', { class: 'fields' },
+          typeField, title, date, allDayField, from, to, repeat, prep, deadline, place, offsiteField, responsible, unitField, targets,
+          participants.element, hintBox, rolesBox, decisionsBox, equipment.element, ownBox, conflictBox, notesField)),
+    h('div', { class: 'sheetfoot' }, wizard && backButton, wizard && nextButton, save, message));
 
   dialog.replaceChildren(
     h('div', { class: 'sheethead' }, h('h2', {}, source.id ? t('Изменить событие') : t('Новое событие')), closeButton(dialog)),
@@ -1755,7 +1884,7 @@ async function openForm(source = {}) {
   dialog.showModal();
   showTimes();
   updateConflicts();
-  if (!source.id) $('f-title').focus();
+  if (wizard) showStep();
 }
 
 /* Выбор из списка */

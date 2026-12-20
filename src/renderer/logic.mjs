@@ -1831,3 +1831,34 @@ export function inRoom(room, place) {
 export function roomDay(events, room, iso) {
   return events.filter((event) => event.date === iso && !event.pending && inRoom(room, event.place)).sort((a, b) => a.start.localeCompare(b.start));
 }
+
+/** Аудитория из справочника по месту события, если она там есть. */
+export const roomOf = (rooms, place) => rooms.find((room) => inRoom(room, place)) ?? null;
+
+/** Название дисциплины без пометки экзамена. */
+export const disciplineTitle = (title) => String(title ?? '').replace(/\s+—\s+экзамен$/, '');
+
+/**
+ * Конфликты места: аудитория занята другим событием в то же время и дисциплина не в своей аудитории.
+ * Поток (то же название, тот же преподаватель) — не конфликт: несколько групп слушают одну пару.
+ * Места вне колледжа не проверяются.
+ */
+export function placeConflicts(draft, events, { rooms = [], disciplines = [] } = {}) {
+  const result = [];
+  const place = String(draft.place ?? '').trim();
+  if (!place) return result;
+  const room = roomOf(rooms, place);
+  if (draft.date && draft.start && draft.end && draft.start < draft.end && !room?.outside && !draft.offsite) {
+    const same = (other) => (room ? inRoom(room, other.place) : nameKey(other.place ?? '') === nameKey(place));
+    const stream = (other) => disciplineTitle(other.title) === disciplineTitle(draft.title) && nameKey(other.responsible ?? '') === nameKey(draft.responsible ?? '');
+    const clash = events.filter((e) => e.id !== draft.id && e.cancelled !== true && e.place && overlaps(draft, e) && same(e) && !stream(e)).sort(byTime)[0];
+    if (clash) result.push({ kind: 'room', name: room?.name ?? place, event: clash });
+  }
+  if (draft.type === 'lesson') {
+    const discipline = disciplines.find((item) => nameKey(item.name) === nameKey(disciplineTitle(draft.title)));
+    if (discipline?.rooms?.length && !discipline.rooms.some((name) => inRoom(roomOf(rooms, name) ?? { name }, place))) {
+      result.push({ kind: 'discipline-room', name: discipline.name, rooms: discipline.rooms });
+    }
+  }
+  return result;
+}

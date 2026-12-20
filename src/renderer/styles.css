@@ -1177,3 +1177,19 @@ body:not([data-skin="newyear"]) .garlanditem { animation: garland-sway 4s ease-i
 .badge.cancelled { background: var(--danger-subtle); color: var(--danger-fg); }
 .badge.exam { background: var(--accent-subtle); color: var(--accent); }
 .roompanels { display: flex; flex-wrap: wrap; gap: .4rem 1rem; width: 100%; margin: .3rem 0 0; border: .05rem solid var(--border-muted); border-radius: .4rem; }
+
+/* Анкета «Добавить» по шагам */
+.stepcount { margin: 0 0 .4rem; color: var(--fg-muted); font-size: .95rem; }
+.wizardstep[hidden] { display: none; }
+.wizardstep + .wizardstep:not([hidden]) { margin-top: 1.4rem; }
+.stepquestion { grid-column: span 6; margin: 0; font-size: 1.7rem; }
+.wizardstep > .help { grid-column: span 6; margin: 0; }
+.conflicts.early { display: none; }
+.roomchoices { flex-wrap: wrap; margin-top: .5rem; }
+.roomchoices button.allowed { border-color: var(--success-emphasis); }
+.roomchoices button.busy { border-color: var(--attention-border); color: var(--attention-fg); }
+.roomchoices button[aria-pressed="true"] { border-color: var(--accent-emphasis); background: var(--accent-emphasis); color: #fff; }
+.placeclash { margin: .3rem 0; color: var(--attention-fg); font-weight: 600; }
+.wizardsummary { grid-column: span 6; display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.2rem; width: 100%; margin: 0 0 1rem; }
+.wizardsummary dt { color: var(--fg-muted); }
+.wizardsummary dd { margin: 0; font-weight: 600; }

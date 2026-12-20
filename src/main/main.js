@@ -480,20 +480,6 @@ function registerHandlers() {
     sync?.nudge();
     return saved;
   }));
-  // Где стоит это устройство: панель выбирает свою аудиторию в мастере, компьютер учебной части — для любой панели.
-  // Устройство убирается из прежней аудитории, чтобы оно не числилось в двух сразу.
-  ipcMain.handle('room:bind', (_e, roomId, deviceId) => respond(async () => {
-    const target = deviceId && edition === 'admin' ? String(deviceId) : config.deviceId;
-    const rooms = (await store.directory()).filter((ref) => ref.kind === 'room');
-    if (roomId && !rooms.some((room) => room.id === roomId)) throw Object.assign(new Error('no room'), { code: 'not-found' });
-    for (const room of rooms) {
-      const has = (room.panels ?? []).includes(target);
-      if (room.id === roomId && !has) await store.saveRef({ ...room, panels: [...(room.panels ?? []), target] }, room.updatedAt);
-      if (room.id !== roomId && has) await store.saveRef({ ...room, panels: room.panels.filter((id) => id !== target) }, room.updatedAt);
-    }
-    sync?.nudge();
-    return true;
-  }));
   ipcMain.handle('directory:remove', (_e, refs) => managed(async () => {
     for (const { id, base } of refs) await store.remove(id, base);
     sync?.nudge();
