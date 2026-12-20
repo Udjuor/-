@@ -1767,6 +1767,7 @@ async function openForm(source = {}) {
       $('f-stepcount').replaceChildren(allButton);
       backButton.hidden = true;
       nextButton.hidden = true;
+      nextButton.classList.remove('primary');
       save.hidden = false;
       conflictBox.classList.remove('early');
       updateConflicts();
@@ -1777,6 +1778,7 @@ async function openForm(source = {}) {
     for (const step of wizardSteps) step.box.hidden = step !== current;
     if (current.summary) drawSummary();
     $('f-stepcount').replaceChildren(t('Шаг {0} из {1}', [stepIndex + 1, steps.length]), ' ', allButton);
+    nextButton.classList.add('primary');
     backButton.hidden = stepIndex === 0;
     nextButton.hidden = stepIndex === steps.length - 1;
     save.hidden = !nextButton.hidden;
