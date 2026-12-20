@@ -459,9 +459,13 @@ function normalizeRef(raw) {
     if (!ref.aliases.length) delete ref.aliases;
     if (raw.outside === true) ref.outside = true;
     else delete ref.outside;
+    // Панели, которые стоят в этой аудитории: номера устройств. Одна панель — в одной аудитории.
+    ref.panels = (Array.isArray(raw.panels) ? raw.panels : []).filter((id) => ID_RE.test(String(id))).slice(0, 10);
+    if (!ref.panels.length) delete ref.panels;
   } else {
     delete ref.aliases;
     delete ref.outside;
+    delete ref.panels;
   }
   if (raw.kind === 'discipline') {
     // Дисциплина: в каких аудиториях она может проходить. Пусто — в любой.

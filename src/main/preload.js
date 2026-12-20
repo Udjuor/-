@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('calendar', {
   uploadTemplate: (file) => ipcRenderer.invoke('memo:template-upload', file),
   pickSchedule: (file) => ipcRenderer.invoke('schedule:pick', file),
   applySchedule: () => ipcRenderer.invoke('schedule:apply'),
+  bindRoom: (roomId, deviceId) => ipcRenderer.invoke('room:bind', roomId, deviceId),
   downloadTemplate: () => ipcRenderer.invoke('memo:template-download'),
   resetTemplate: () => ipcRenderer.invoke('memo:template-reset'),
   backupStatus: () => ipcRenderer.invoke('backup:status'),

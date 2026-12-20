@@ -1884,7 +1884,12 @@ const CATALOG_TABS = [
   ['teacher', t('Преподаватели')],
   ['unit', t('ПЦК')],
   ['role', t('Роли')],
+  ['room', t('Аудитории')],
+  ['discipline', t('Дисциплины')],
 ];
+
+/** Список через запятую из поля ввода. */
+const commaList = (text) => [...new Set(String(text).split(/[,;\n]/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean))];
 
 async function commitCatalog(result) {
   catalog.message = result.ok ? catalog.message : storeMessage(result);
@@ -1991,7 +1996,24 @@ function refRow(ref, { confirmText = t('Удалить из списка?'), rem
       ? h('label', { class: 'check hidepublic', title: t('Нет согласия на показ: на панелях в аудиториях человека не будет в грейде и поздравлениях') },
         h('input', { id: 'c-hide', type: 'checkbox', checked: ref.hidePublic === true }), t('Не показывать на панелях'))
       : null;
-    return h('li', { class: 'refrow editing' }, input, move, unit, limit, category, birthday, hide,
+    const aliases = ref.kind === 'room'
+      ? h('input', { id: 'c-aliases', value: (ref.aliases ?? []).join(', '), placeholder: t('Другие написания через запятую'), autocomplete: 'off', 'aria-label': t('Другие написания'), title: t('Как аудитория может быть записана в расписании, например «216 ауд.»') })
+      : null;
+    const outside = ref.kind === 'room'
+      ? h('label', { class: 'check', title: t('Место вне колледжа: не проверяется на занятость') },
+        h('input', { id: 'c-outside', type: 'checkbox', checked: ref.outside === true }), t('Вне колледжа'))
+      : null;
+    // Панели в аудитории: устройства, которые видны в сети. Панель, уже стоящая в другой аудитории, переедет сюда.
+    const devices = [...state.deviceNames].filter(([id]) => id !== state.settings.deviceId || state.settings.edition === 'client' || (ref.panels ?? []).includes(id));
+    const panels = ref.kind === 'room' && devices.length
+      ? h('fieldset', { class: 'roompanels' }, h('legend', {}, t('Панели в этой аудитории')),
+        devices.map(([id, name]) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', value: id, checked: (ref.panels ?? []).includes(id) }), name)))
+      : null;
+    const rooms = ref.kind === 'discipline'
+      ? h('input', { id: 'c-rooms', value: (ref.rooms ?? []).join(', '), list: 'c-roomnames', placeholder: t('Аудитории через запятую, пусто — любая'), autocomplete: 'off', 'aria-label': t('Разрешённые аудитории') })
+      : null;
+    return h('li', { class: 'refrow editing' }, input, move, unit, limit, category, birthday, hide, aliases, outside, rooms, panels,
       h('button', {
         type: 'button',
         class: 'primary',
@@ -2000,9 +2022,16 @@ function refRow(ref, { confirmText = t('Удалить из списка?'), rem
           if (!name) return;
           catalog.message = '';
           await commitCatalog(await api.saveRefs([{
-            ref: { ...ref, name, ...(move ? { groupId: move.value } : {}), ...(limit ? { quantity: parseQuantity(limit.value) } : {}), ...(category ? { category: category.value.trim() } : {}), ...(birthday ? { birthday: birthday.value } : {}), ...(hide ? { hidePublic: hide.querySelector('input').checked } : {}), ...(unit ? { unit: unit.value } : {}) },
+            ref: { ...ref, name, ...(move ? { groupId: move.value } : {}), ...(limit ? { quantity: parseQuantity(limit.value) } : {}), ...(category ? { category: category.value.trim() } : {}), ...(birthday ? { birthday: birthday.value } : {}), ...(hide ? { hidePublic: hide.querySelector('input').checked } : {}), ...(unit ? { unit: unit.value } : {}), ...(aliases ? { aliases: commaList(aliases.value), outside: outside.querySelector('input').checked } : {}), ...(panels ? { panels: [...panels.querySelectorAll('input:checked')].map((box) => box.value) } : {}), ...(rooms ? { rooms: commaList(rooms.value) } : {}) },
             base: ref.updatedAt,
           }]));
+          // Отмеченная здесь панель убирается из прежней аудитории.
+          if (panels) {
+            for (const box of panels.querySelectorAll('input:checked')) {
+              if (!(ref.panels ?? []).includes(box.value)) await api.bindRoom(ref.id, box.value);
+            }
+            await commitCatalog({ ok: true });
+          }
         },
       }, t('Сохранить')),
       h('button', { type: 'button', class: 'plain', onclick: () => { catalog.editing = null; drawCatalog(); } }, t('Отмена')));
@@ -2105,6 +2134,33 @@ function teacherPane() {
     })), t('Добавьте преподавателей, чтобы выбирать ответственных.')));
 }
 
+/** Аудитории: другие написания, место вне колледжа и панели, которые в них стоят. */
+function roomPane() {
+  const items = refsOf('room');
+  return h('section', {},
+    addForm('c-add-room', t('Номер или название, можно списком'), (text) => addRefs(text, 'room', items)),
+    h('p', { class: 'help' }, t('Аудитории добавляются сами при загрузке расписания. Отметьте, какая панель где стоит: панель покажет пары своей аудитории. Места вне колледжа (стадион, музей) не проверяются на занятость.')),
+    refList(items.map((item) => refRow(item, {
+      detail: [
+        item.outside && t('вне колледжа'),
+        item.aliases?.length && t('также: {0}', [item.aliases.join(', ')]),
+        item.panels?.length && t('панели: {0}', [item.panels.map(deviceName).join(', ')]),
+      ].filter(Boolean).join(' · ') || null,
+    })), t('Аудиторий пока нет. Загрузите расписание или добавьте их здесь.')));
+}
+
+/** Дисциплины: в каких аудиториях они могут проходить. */
+function disciplinePane() {
+  const items = refsOf('discipline');
+  return h('section', {},
+    h('datalist', { id: 'c-roomnames' }, refsOf('room').map((room) => h('option', { value: room.name }))),
+    addForm('c-add-discipline', t('Название дисциплины, можно списком'), (text) => addRefs(text, 'discipline', items)),
+    h('p', { class: 'help' }, t('Если дисциплина может идти только в определённых аудиториях, нажмите «Изменить» и перечислите их. Программа предупредит, когда пара стоит в другой аудитории.')),
+    refList(items.map((item) => refRow(item, {
+      detail: item.rooms?.length ? t('только: {0}', [item.rooms.join(', ')]) : t('в любой аудитории'),
+    })), t('Дисциплин пока нет. Они появятся после загрузки расписания.')));
+}
+
 /** Названия групп техники для подсказки: известные и свои. */
 const equipmentGroupNames = () => [...new Set([...EQUIPMENT_GROUPS.map(([name]) => t(name)), ...refsOf('equipment').map((item) => item.category).filter(Boolean), t(OTHER_EQUIPMENT_GROUP)])];
 
@@ -2192,7 +2248,11 @@ function drawCatalog({ fromTop = false } = {}) {
             simplePane('unit', t('Например: ПЦК информационных технологий'), t('Добавьте ПЦК, чтобы закрепить за ними преподавателей.')),
             h('p', { class: 'help' }, t('Преподавателя закрепляют за ПЦК на вкладке «Преподаватели». Пары и планы события относятся к ПЦК ответственного преподавателя. Когда в настройках включено разделение по ПЦК, компьютеры одной ПЦК не получают данных другой.')),
           ]
-          : teacherPane();
+          : catalog.tab === 'room'
+            ? roomPane()
+            : catalog.tab === 'discipline'
+              ? disciplinePane()
+              : teacherPane();
   dialog.replaceChildren(
     h('div', { class: 'sheethead' }, h('h2', {}, t('Справочники')), closeButton(dialog)),
     h('div', { class: 'tabs', role: 'group', 'aria-label': t('Раздел справочников') }, CATALOG_TABS.map(([tab, label]) =>
