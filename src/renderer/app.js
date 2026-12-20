@@ -538,6 +538,8 @@ async function loadAttendance() {
   const result = await api.attendance();
   if (!result.ok || JSON.stringify(result.value) === JSON.stringify(state.attendance)) return;
   state.attendance = result.value;
+  // Сигналы считаются по отметкам: пришли новые — пересчитать счётчик (раньше это делало обновление студии).
+  refreshSignals();
   if (!$('roll').open) return;
   if (editingTime()) rollStale = true;
   else redrawRoll?.();
