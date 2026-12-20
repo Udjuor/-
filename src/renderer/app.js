@@ -3858,6 +3858,9 @@ function deadlineTable(title, events, late = false) {
 
 /* Работы и сдача по студентам */
 
+/** Значение по имени студента без учёта регистра и «ё». */
+const ownOfMap = (map, name) => Object.entries(map ?? {}).find(([who]) => nameKey(who) === nameKey(name))?.[1];
+
 const handInLabel = (status) => ({ done: t('Сдал'), rework: t('На доработке'), missing: t('Не сдал') })[status];
 
 /** Список видов работ по скорости. */
@@ -3943,6 +3946,25 @@ function worksSection(event) {
           canManage()
             ? h('button', { class: 'plain', 'data-handin': work.id, onclick: () => { $('details').close(); openHandIn(event.id, work.id); } }, t('Сдали {0} из {1}', [sum.done, sum.total]))
             : h('span', {}, t('Сдали {0} из {1}', [sum.done, sum.total])),
+          canManage() && sum.sent > 0 && h('span', { class: 'sentmark' }, t('ждут проверки: {0}', [sum.sent])),
+          // На панели студент сам отчитывается о работе, преподаватель потом принимает отчёт.
+          !canManage() && !work.closed && work.assignees.some((name) => ['missing', 'rework'].includes(workStatus(work, name))) && h('button', {
+            class: 'plain', 'data-report': work.id, onclick: () => openPicker({
+              title: t('Кто отчитывается?'),
+              sections: [{ items: work.assignees.filter((name) => ['missing', 'rework'].includes(workStatus(work, name))) }],
+              selected: [],
+              single: true,
+              empty: t('Все уже отчитались.'),
+              done: async (names) => {
+                if (!names[0]) return;
+                const result = await api.reportWork(event.id, work.id, names[0]);
+                if (!result.ok) return toast(storeMessage(result));
+                setEvents([...state.allEvents.filter((x) => x.id !== result.value.id), result.value]);
+                toast(t('Отчёт отправлен: {0}. Баллы начислятся, когда преподаватель примет работу.', [names[0]]));
+                reopen(result.value);
+              },
+            }),
+          }, t('Отчитаться')),
           canManage() && !work.main && h('button', { class: 'plain', 'data-removework': work.id, 'aria-label': t('Убрать работу'), onclick: async () => reopen(await patchEvent(event, { works: (event.works ?? []).filter((item) => item.id !== work.id) })) }, '×')));
     })),
     canManage() && h('div', { class: 'targets' },
@@ -3972,23 +3994,26 @@ function openHandIn(id, workId = 'main') {
         if (status === 'missing') delete handIn[name];
         else handIn[name] = status;
         // Уже сданное сохраняет свой момент сдачи.
-        if (status === 'done') handInAt[name] = work.handIn[name] === 'done' && work.handInAt[name] ? work.handInAt[name] : when;
+        // Срок считается по моменту, когда студент отчитался, а не когда работу приняли.
+        if (status === 'done') handInAt[name] = ['done', 'sent'].includes(work.handIn[name]) && work.handInAt[name] ? work.handInAt[name] : when;
         else delete handInAt[name];
       }
       if (await saveWork(event, work, { handIn, handInAt })) draw();
     };
     // Сначала те, кто ещё не сдал: их куратор ищет глазами.
-    const order = { missing: 0, rework: 1, late: 2, done: 3 };
+    const order = { sent: 0, missing: 1, rework: 2, late: 3, done: 4 };
     const names = [...work.assignees].sort((a, b) => order[workStatus(work, a)] - order[workStatus(work, b)] || a.localeCompare(b, 'ru'));
     const body = h('div', { class: 'sheetbody' },
       h('p', { class: 'help' }, t('{0}. Срок: {1}', [workTitle(event, work), workDueText(work)])),
       h('p', { class: 'help' }, [t(workKindName(work.kind)), t(workSpeedName(workSpeed(work.kind))), work.team ? t('командная: сдача отмечается всей команде') : t('личная')].join(', ')),
       h('p', { class: 'handsum' }, t('Сдали: {0}, на доработке: {1}, не сдали: {2}', [summary.done, summary.rework, summary.missing])),
+      summary.sent > 0 && h('p', { class: 'help sentsum' }, t('Ждут проверки: {0}. Нажмите «Сдал», чтобы принять отчёт и начислить баллы, или «На доработке».', [summary.sent])),
       h('ul', { class: 'handlist' }, names.map((name) => {
         const own = workStatus(work, name);
         const status = workDone(own) ? 'done' : own;
         return h('li', { class: `hand-${status}` },
-          h('span', { class: 'who' }, roleText(event, name), own === 'late' && h('small', { class: 'pastmark' }, t('после срока'))),
+          h('span', { class: 'who' }, roleText(event, name), own === 'late' && h('small', { class: 'pastmark' }, t('после срока')),
+            own === 'sent' && h('small', { class: 'sentmark' }, ownOfMap(work.handInAt, name) > work.due ? t('отчитался после срока, ждёт проверки') : t('отчитался, ждёт проверки'))),
           h('div', { class: 'seg', role: 'group', 'aria-label': name },
             ['done', 'rework', 'missing'].map((option) => h('button', {
               type: 'button',

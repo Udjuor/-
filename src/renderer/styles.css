@@ -1193,3 +1193,5 @@ body:not([data-skin="newyear"]) .garlanditem { animation: garland-sway 4s ease-i
 .wizardsummary { grid-column: span 6; display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.2rem; width: 100%; margin: 0 0 1rem; }
 .wizardsummary dt { color: var(--fg-muted); }
 .wizardsummary dd { margin: 0; font-weight: 600; }
+.sentmark { color: var(--attention-fg); font-size: .85em; }
+.sentsum { color: var(--attention-fg); }

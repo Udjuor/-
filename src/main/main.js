@@ -451,6 +451,40 @@ function registerHandlers() {
     sync?.nudge();
     return true;
   }));
+  // Студент отчитывается о работе сам, в том числе на панели: работа ждёт проверки, баллы — когда преподаватель примет.
+  // Командную работу отчёт одного отмечает всей команде. Принятую работу отчёт не трогает.
+  ipcMain.handle('work:report', (_e, eventId, workId, name) => respond(async () => {
+    const event = (await store.list()).find((item) => item.id === eventId);
+    if (!event || event.cancelled || event.pending) throw Object.assign(new Error('no event'), { code: 'not-found' });
+    const stamp = (() => {
+      const d = new Date(clockNow());
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    })();
+    const mark = (work, assignees) => {
+      if (!assignees.includes(name) || work.closed) throw Object.assign(new Error('not assignee'), { code: 'invalid' });
+      const handIn = { ...(work.handIn ?? {}) };
+      const handInAt = { ...(work.handInAt ?? {}) };
+      for (const who of work.team ? assignees : [name]) {
+        if (handIn[who] === 'done' || handIn[who] === 'sent') continue;
+        handIn[who] = 'sent';
+        handInAt[who] = stamp;
+      }
+      return { handIn, handInAt };
+    };
+    let next;
+    if (workId === 'main') {
+      if (event.type !== 'task' || !event.deadline) throw Object.assign(new Error('no work'), { code: 'not-found' });
+      next = { ...event, ...mark({ handIn: event.handIn, handInAt: event.handInAt, team: event.team, closed: event.deadlineDone }, event.participants) };
+    } else {
+      const work = (event.works ?? []).find((item) => item.id === workId);
+      if (!work) throw Object.assign(new Error('no work'), { code: 'not-found' });
+      next = { ...event, works: event.works.map((item) => (item.id === workId ? { ...item, ...mark(item, item.assignees ?? []) } : item)) };
+    }
+    const saved = await store.save(next, event.updatedAt);
+    sync?.nudge();
+    return saved;
+  }));
   // Дежурство вписывают сами студенты на панели: только на сегодня и вперёд, прошедшие дни — преподаватель.
   // Меняются только дежурные по датам (duty), и только на студентов этой группы и её подгрупп.
   const dutyGroup = async (groupId) => {

@@ -1124,7 +1124,11 @@ const ownOf = (map, name) => {
   return undefined;
 };
 
-/** Сдача работы одним студентом: done — в срок, late — после срока, rework — на доработке, missing — не сдал. */
+/**
+ * Сдача работы одним студентом: done — принята, сдана в срок; late — принята, сдана после срока;
+ * sent — студент отчитался, преподаватель ещё не проверил; rework — на доработке; missing — не сдал.
+ * Срок проверяется по моменту, когда студент отчитался, а не когда работу приняли.
+ */
 export function workStatus(work, name) {
   const status = ownOf(work.handIn, name) ?? 'missing';
   if (status !== 'done') return status;
@@ -1136,7 +1140,7 @@ export const workDone = (status) => status === 'done' || status === 'late';
 
 /** Сколько исполнителей сдали, на доработке и не сдали. */
 export function workSummary(work) {
-  const summary = { done: 0, rework: 0, missing: 0, total: work.assignees.length };
+  const summary = { done: 0, sent: 0, rework: 0, missing: 0, total: work.assignees.length };
   for (const name of work.assignees) {
     const status = workStatus(work, name);
     summary[workDone(status) ? 'done' : status] += 1;
@@ -1171,7 +1175,7 @@ export function workAlerts(events, moment) {
     if (!isHeld(event)) continue;
     for (const work of worksOf(event)) {
       if (work.main || work.closed || work.due < oldest || work.due > soon) continue;
-      const waiting = work.assignees.filter((name) => !workDone(workStatus(work, name)));
+      const waiting = work.assignees.filter((name) => !workDone(workStatus(work, name)) && workStatus(work, name) !== 'sent');
       if (waiting.length) alerts.push({ event, work, waiting, late: work.due <= moment });
     }
   }
@@ -1195,7 +1199,8 @@ export function debtors(events, moment) {
       if (work.closed || work.due > moment) continue;
       for (const name of work.assignees) {
         const status = workStatus(work, name);
-        if (workDone(status)) continue;
+        // Отчитался — уже не должник, даже если преподаватель ещё не проверил.
+        if (workDone(status) || status === 'sent') continue;
         const key = nameKey(name);
         if (!people.has(key)) people.set(key, { name, items: [] });
         people.get(key).items.push({ event, work, status });
@@ -1621,8 +1626,10 @@ export function gradeReport({ events, attendance, students, groups, from, to, no
       const title = work.main ? event.title : t2(work.title, event.title);
       for (const name of work.assignees) {
         const status = workStatus(work, name);
+        // Баллы — когда преподаватель принял отчёт. Ждущий проверки не получает ни плюса, ни минуса.
         if (status === 'done') add(name, date, 'task', WORK_POINTS[workSpeed(work.kind)], { title });
         else if (status === 'late') add(name, date, 'taskLate', GRADE_POINTS.taskLate, { title });
+        else if (status === 'sent') continue;
         else if (work.due <= moment) add(name, date, 'taskMissed', GRADE_POINTS.taskMissed, { title });
       }
     }
@@ -1710,7 +1717,7 @@ export function studentFile({ student, events, attendance, students, groups, ach
       .filter((work) => work.due.slice(0, 10) >= from && work.due.slice(0, 10) <= to && work.assignees.some((name) => nameKey(name) === key))
       .map((work) => {
         const own = workStatus(work, student.name);
-        const state = own === 'done' || own === 'late' ? own : work.due <= moment ? (own === 'rework' ? 'rework-late' : 'missed') : (own === 'rework' ? 'rework' : 'open');
+        const state = own === 'done' || own === 'late' || own === 'sent' ? own : work.due <= moment ? (own === 'rework' ? 'rework-late' : 'missed') : (own === 'rework' ? 'rework' : 'open');
         return { title: work.main ? event.title : t2(work.title, event.title), deadline: work.due, state, kind: work.kind };
       }))
     .concat(pastWorks

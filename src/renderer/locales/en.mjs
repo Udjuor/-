@@ -1,5 +1,13 @@
 export default {
   "strings": {
+    "ждут проверки: {0}": "awaiting review: {0}",
+    "Кто отчитывается?": "Who is reporting?",
+    "Все уже отчитались.": "Everyone has already reported.",
+    "Отчёт отправлен: {0}. Баллы начислятся, когда преподаватель примет работу.": "Report sent: {0}. Points are added when the teacher accepts the work.",
+    "Отчитаться": "Report",
+    "Ждут проверки: {0}. Нажмите «Сдал», чтобы принять отчёт и начислить баллы, или «На доработке».": "Awaiting review: {0}. Press \"Handed in\" to accept the report and add points, or \"To redo\".",
+    "отчитался после срока, ждёт проверки": "reported after the deadline, awaiting review",
+    "отчитался, ждёт проверки": "reported, awaiting review",
     "Вся форма сразу": "Whole form at once",
     "По шагам": "Step by step",
     "Занята в это время": "Busy at this time",

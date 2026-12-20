@@ -1108,7 +1108,7 @@ test('работы мероприятия: сроки по виду, подск�
   assert.equal(L.workStatus(works[0], 'аня'), 'done');
   assert.equal(L.workStatus(works[1], 'Боря'), 'late', 'после срока');
   assert.equal(L.workStatus(works[2], 'Вера'), 'missing');
-  assert.deepEqual(L.workSummary(works[1]), { done: 2, rework: 0, missing: 0, total: 2 });
+  assert.deepEqual(L.workSummary(works[1]), { done: 2, sent: 0, rework: 0, missing: 0, total: 2 });
   const students = ['Аня', 'Боря', 'Вера'].map((name) => ({ name, groupId: 'g' }));
   const groups = [{ id: 'g', name: 'ИС-21' }];
   const grade = L.gradeReport({ events: [concert], attendance: [], students, groups, from: '2026-09-01', to: '2026-11-30', nowISO: '2026-11-20', nowTime: '12:00' });
@@ -1180,4 +1180,21 @@ test('конфликты места: занятая аудитория, пото
   assert.equal(L.placeConflicts({ ...pe, place: 'ф/с' }, [], { rooms, disciplines }).length, 0);
   assert.equal(L.placeConflicts({ ...pe, title: 'Физическая культура — экзамен', place: 'Стадион' }, [], { rooms, disciplines }).length, 0);
   assert.equal(L.placeConflicts({ ...pe, type: 'event', place: '216' }, [], { rooms, disciplines }).length, 0);
+});
+
+test('отчёт о работе: ждёт проверки — без баллов и не долг, принят — баллы по сроку отчёта', () => {
+  const students = [{ name: 'Аня', groupId: 'g' }, { name: 'Боря', groupId: 'g' }, { name: 'Вера', groupId: 'g' }];
+  const groups = [{ id: 'g', name: 'ИС-21' }];
+  const task = (handIn, handInAt) => ({ id: 't', type: 'task', title: 'Реферат', date: '2026-11-02', start: '10:00', end: '11:00', participants: ['Аня', 'Боря', 'Вера'], deadline: '2026-11-05T18:00', handIn, handInAt, equipment: [] });
+  const sent = task({ Аня: 'sent', Боря: 'sent' }, { Аня: '2026-11-04T12:00', Боря: '2026-11-06T09:00' });
+  const work = L.worksOf(sent)[0];
+  assert.equal(L.workStatus(work, 'Аня'), 'sent');
+  assert.deepEqual(L.workSummary(work), { done: 0, sent: 2, rework: 0, missing: 1, total: 3 });
+  assert.deepEqual(L.debtors([sent], '2026-11-07T09:00').map((p) => p.name), ['Вера']);
+  const points = (event) => Object.fromEntries(L.gradeReport({ events: [event], attendance: [], students, groups, from: '2026-09-01', to: '2027-01-31', nowISO: '2026-11-07', nowTime: '20:00' })
+    .map((row) => [row.name, row.history.flatMap((day) => day.items).filter((c) => c.kind.startsWith('task')).map((c) => c.kind)]));
+  assert.deepEqual(points(sent), { Аня: [], Боря: [], Вера: ['taskMissed'] });
+  // Преподаватель принял оба отчёта: время сдачи остаётся временем отчёта.
+  const accepted = task({ Аня: 'done', Боря: 'done' }, { Аня: '2026-11-04T12:00', Боря: '2026-11-06T09:00' });
+  assert.deepEqual(points(accepted), { Аня: ['task'], Боря: ['taskLate'], Вера: ['taskMissed'] });
 });

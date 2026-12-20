@@ -54,7 +54,7 @@ function cleanRoles(value, participants) {
   return roles;
 }
 
-/** Сдача по студентам: имя → 'done' (сдал) или 'rework' (на доработке). Нет записи — не сдал. */
+/** Сдача по студентам: имя → 'done' (принято), 'sent' (студент отчитался, ждёт проверки) или 'rework' (на доработке). Нет записи — не сдал. */
 function cleanHandIn(value, participants) {
   const listed = new Set(participants);
   const handIn = {};
@@ -68,7 +68,7 @@ function cleanHandIn(value, participants) {
 function cleanHandInAt(value, handIn) {
   const at = {};
   for (const [name, when] of Object.entries(value && typeof value === 'object' ? value : {})) {
-    if (handIn[name] === 'done' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when)) at[name] = when;
+    if ((handIn[name] === 'done' || handIn[name] === 'sent') && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when)) at[name] = when;
   }
   return at;
 }
@@ -211,7 +211,7 @@ const EVENT_TYPES = new Set(['lesson', 'practice', 'task', 'event', 'meeting']);
 const REPEAT_EVERY = new Set(['day', 'weekdays', 'monsat', 'week', '2weeks', 'month']);
 const MARK_STATUSES = new Set(['present', 'sick', 'order', 'excused']);
 const ROLE_TYPES = new Set(['practice', 'task', 'event']);
-const HAND_IN = new Set(['done', 'rework']);
+const HAND_IN = new Set(['done', 'rework', 'sent']);
 const FLAG_COLORS = ['yellow', 'red', 'blue', 'green'];
 /** Номер записи политики доступа, как POLICY_ID в access.js. */
 const ACCESS_POLICY_ID = '5c1a7e00-0000-4000-8000-0000000000ac';
