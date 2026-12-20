@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('calendar', {
   uploadTemplate: (file) => ipcRenderer.invoke('memo:template-upload', file),
   pickSchedule: (file) => ipcRenderer.invoke('schedule:pick', file),
   applySchedule: () => ipcRenderer.invoke('schedule:apply'),
+  scheduleGroups: (groups) => ipcRenderer.invoke('schedule:groups', groups),
   bindRoom: (roomId, deviceId) => ipcRenderer.invoke('room:bind', roomId, deviceId),
   changeStudent: (studentId, change) => ipcRenderer.invoke('student:change', studentId, change),
   reportWork: (eventId, workId, name) => ipcRenderer.invoke('work:report', eventId, workId, name),

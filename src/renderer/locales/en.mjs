@@ -1,5 +1,8 @@
 export default {
   "strings": {
+    "Загружаются все группы: {0}. Выбрать только свои": "All groups are loaded: {0}. Choose only yours",
+    "Загружаются группы: {0}": "Groups loaded: {0}",
+    "Отметьте группы своего ПЦК: остальные не загружаются, их пары только проверяются на конфликты аудиторий и преподавателей. Выбор запомнится для следующих файлов.": "Mark your department's groups: the others are not loaded, their classes are only checked for room and teacher clashes. The choice is remembered for later files.",
     "академ с {0}": "on academic leave since {0}",
     "отчислен с {0}": "expelled since {0}",
     "Вернуть в группу": "Return to a group",

@@ -1208,3 +1208,4 @@ body:not([data-skin="newyear"]) .garlanditem { animation: garland-sway 4s ease-i
 .studentchange { flex-wrap: wrap; }
 .studentchange > .help { flex-basis: 100%; margin: .2rem 0 0; }
 .awayhead { margin: 1rem 0 .4rem; color: var(--fg-muted); }
+.importgrouplist { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: .4rem 0; }

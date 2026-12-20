@@ -601,7 +601,7 @@ function registerHandlers() {
   // Рабочее расписание из файла учебной части: сначала предпросмотр, потом «Применить».
   // Между ними файл не перечитывается: применяется ровно то, что было показано.
   let pendingSchedule = null;
-  const scheduleSummary = ({ parsed, plan, conflicts, warnings, refs }, fileName) => {
+  const scheduleSummary = ({ parsed, plan, conflicts, warnings, refs, fileGroups, selected }, fileName) => {
     const short = (lesson) => ({ date: lesson.date, start: lesson.start, end: lesson.end, group: lesson.participant ?? lesson.group, discipline: lesson.discipline, teacher: lesson.teacher, room: lesson.room });
     const fromEvent = (event) => ({ date: event.date, start: event.start, end: event.end, group: event.schedule?.key?.split('|')[1] ?? '', discipline: event.discipline || event.title, teacher: event.responsible, room: event.place });
     return {
@@ -617,8 +617,11 @@ function registerHandlers() {
       conflicts: conflicts.map((item) => ({ kind: item.kind, what: item.what, date: item.date, start: item.start, lessons: item.lessons.map(short) })),
       warnings,
       refs,
+      fileGroups,
+      selected,
     };
   };
+  let pendingFile = null;
   ipcMain.handle('schedule:pick', (_e, file) => managed(async () => {
     let source = file;
     if (!source) {
@@ -628,7 +631,9 @@ function registerHandlers() {
     }
     let preview;
     try {
-      preview = await previewImport(store, await fs.readFile(source));
+      const buffer = await fs.readFile(source);
+      preview = await previewImport(store, buffer, { groups: config.scheduleGroups });
+      pendingFile = { buffer, name: path.basename(source) };
     } catch (err) {
       if (err.code === 'schedule-format') throw err;
       if (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EBUSY') throw err;
@@ -636,6 +641,14 @@ function registerHandlers() {
     }
     pendingSchedule = preview;
     return scheduleSummary(preview, path.basename(source));
+  }));
+  // Какие группы загружать: выбор запоминается на этом компьютере для следующих файлов.
+  ipcMain.handle('schedule:groups', (_e, groups) => managed(async () => {
+    if (!pendingFile) throw Object.assign(new Error('nothing to preview'), { code: 'invalid' });
+    config = { ...config, scheduleGroups: (Array.isArray(groups) ? groups : []).map((code) => String(code).trim()).filter(Boolean).slice(0, 60) };
+    saveConfig(homeDir(), config);
+    pendingSchedule = await previewImport(store, pendingFile.buffer, { groups: config.scheduleGroups });
+    return scheduleSummary(pendingSchedule, pendingFile.name);
   }));
   ipcMain.handle('schedule:apply', () => managed(async () => {
     if (!pendingSchedule) throw Object.assign(new Error('nothing to apply'), { code: 'invalid' });

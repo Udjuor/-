@@ -194,3 +194,18 @@ test('загрузка в хранилище: справочники, студе
   assert.equal(doc.marks['Иванова Анна'].status, 'present');
   assert.ok((await store.changes()).some((c) => c.action === 'schedule-import'));
 });
+
+test('загрузка только групп своего ПЦК: чужие не загружаются, но проверяются на конфликты', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'schedule-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new EventStore(dir, '11111111-1111-4111-8111-111111111111');
+  const all = await previewImport(store, sample());
+  assert.deepEqual(all.selected, ['ХТ-25', 'ФВТ-24']);
+  const mine = await previewImport(store, sample(), { groups: ['хт-25', 'НЕТ-1'] });
+  assert.deepEqual([mine.fileGroups, mine.selected], [['ХТ-25', 'ФВТ-24'], ['ХТ-25']]);
+  assert.ok(mine.parsed.lessons.length > 0 && mine.parsed.lessons.every((lesson) => lesson.group === 'ХТ-25'));
+  assert.deepEqual(mine.refs.groups, ['ХТ-25'], 'чужие группы в справочник не добавляются');
+  assert.ok(mine.conflicts.every((item) => item.lessons.some((lesson) => lesson.group === 'ХТ-25')));
+  // Ни одной группы из файла не выбрано — грузятся все.
+  assert.deepEqual((await previewImport(store, sample(), { groups: ['НЕТ-1'] })).selected, ['ХТ-25', 'ФВТ-24']);
+});

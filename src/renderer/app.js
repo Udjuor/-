@@ -4978,6 +4978,15 @@ function drawScheduleImport(summary) {
       h('p', { class: 'help' }, t('{0}: неделя {1} – {2}, групп {3}, занятий {4}', [summary.fileName, fmt(summary.week, { day: 'numeric', month: 'long' }), fmt(summary.weekEnd, { day: 'numeric', month: 'long' }), summary.groups, summary.lessons]))),
     closeButton(dialog)),
     h('div', { class: 'sheetbody' },
+      summary.fileGroups?.length > 1 && h('details', { class: 'importsection importgroups', open: true },
+        h('summary', {}, summary.selected.length === summary.fileGroups.length ? t('Загружаются все группы: {0}. Выбрать только свои', [summary.fileGroups.length]) : t('Загружаются группы: {0}', [summary.selected.join(', ')])),
+        h('p', { class: 'help' }, t('Отметьте группы своего ПЦК: остальные не загружаются, их пары только проверяются на конфликты аудиторий и преподавателей. Выбор запомнится для следующих файлов.')),
+        h('div', { class: 'importgrouplist' }, summary.fileGroups.map((code) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', class: 'importgroup', value: code, checked: summary.selected.includes(code), onchange: async () => {
+            const chosen = [...dialog.querySelectorAll('.importgroup:checked')].map((box) => box.value);
+            const next = await api.scheduleGroups(chosen.length === summary.fileGroups.length ? [] : chosen);
+            if (next.ok) drawScheduleImport(next.value);
+          } }), code)))),
       h('ul', { class: 'importcounts' },
         h('li', {}, h('strong', {}, String(counts.create)), t('новых')),
         h('li', {}, h('strong', {}, String(counts.update)), t('изменится')),

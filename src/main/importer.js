@@ -59,20 +59,30 @@ function newRefs(parsed, directory) {
 }
 
 /** Предпросмотр загрузки: ничего не записывает. */
-async function previewImport(store, buffer) {
-  const parsed = parseSchedule(buffer);
+/**
+ * Разбор файла и план загрузки. groups — коды групп своего ПЦК: остальные группы файла не загружаются
+ * (данных в разы меньше), но их пары учитываются в конфликтах аудиторий и преподавателей. Пусто — все группы.
+ */
+async function previewImport(store, buffer, { groups = [] } = {}) {
+  const all = parseSchedule(buffer);
+  const fileGroups = all.groups.map((group) => group.code);
+  const chosen = new Set(groups.map(key).filter((code) => fileGroups.some((name) => key(name) === code)));
+  const only = chosen.size ? chosen : null;
+  const parsed = only
+    ? { ...all, groups: all.groups.filter((group) => only.has(key(group.code))), lessons: all.lessons.filter((lesson) => only.has(key(lesson.group))) }
+    : all;
   const [events, directory, attendance] = await Promise.all([store.list(), store.directory(), store.attendance()]);
   const marked = new Set(attendance.filter((doc) => doc.lock || Object.values(doc.marks ?? {}).some((mark) => mark?.status)).map((doc) => doc.eventId));
   const roster = rosterFrom(directory);
   const plan = planImport(parsed, events, { marked, membersOf: roster.membersOf });
-  const conflicts = scheduleConflicts(parsed.lessons, {
+  const conflicts = scheduleConflicts(all.lessons, {
     rooms: directory.filter((ref) => ref.kind === 'room'),
     disciplines: directory.filter((ref) => ref.kind === 'discipline'),
-  });
+  }).filter((item) => !only || item.lessons.some((lesson) => only.has(key(lesson.group))));
   const warnings = [...parsed.warnings];
   if (roster.emptyGroups.size) warnings.push(`Нет студентов в справочнике: ${[...roster.emptyGroups].sort().join(', ')} — перекличка по этим занятиям будет пустой`);
   if (roster.missingSubgroups.size) warnings.push(`Подгрупп нет в справочнике: ${[...roster.missingSubgroups].sort().join(', ')} — в перекличку попадёт вся группа`);
-  return { parsed, plan, conflicts, warnings, refs: newRefs(parsed, directory) };
+  return { parsed, plan, conflicts, warnings, refs: newRefs(parsed, directory), fileGroups, selected: only ? fileGroups.filter((name) => only.has(key(name))) : fileGroups };
 }
 
 /**

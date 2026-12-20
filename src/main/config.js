@@ -41,6 +41,7 @@ function saveConfig(homeDir, config) {
     `memoSigner=${config.memoSigner}`,
     `reportTo=${config.reportTo}`,
     `teacherName=${config.teacherName}`,
+    `scheduleGroups=${(config.scheduleGroups ?? []).join(',')}`,
     `backupDir=${config.backupDir}`,
     `summaryAuto=${config.summaryAuto ? 1 : 0}`,
     `summaryDir=${config.summaryDir}`,
@@ -89,6 +90,8 @@ function loadConfig(homeDir) {
     reportTo: values.reportTo || 'Заместителю директора по учебной части Габышеву Р. А.',
     // Чей это компьютер: по этому ФИО кнопка «Мой отчёт» собирает отчёт преподавателя.
     teacherName: values.teacherName || '',
+    // Группы своего ПЦК для загрузки расписания. Пусто — все группы файла.
+    scheduleGroups: String(values.scheduleGroups ?? '').split(',').map((code) => code.trim()).filter(Boolean),
     backupDir: values.backupDir || path.join(homeDir, 'backups'),
     // Сводка для учебной части: сама сохраняется по понедельникам за прошлую неделю.
     summaryAuto: values.summaryAuto === '1',
