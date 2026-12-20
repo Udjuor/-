@@ -1869,3 +1869,103 @@ export function placeConflicts(draft, events, { rooms = [], disciplines = [] } =
   }
   return result;
 }
+
+/* Отчёт преподавателя */
+
+/**
+ * Ключ человека для сравнения ФИО из разных источников: «Сидорова Анна Петровна»,
+ * «Сидорова А.П.» и «сидорова а. п.» дают одно и то же «сидорова а.п.».
+ */
+export function personKey(name) {
+  const words = nameKey(String(name ?? '')).replace(/\.\s*/g, '. ').trim().split(' ').filter(Boolean);
+  if (!words.length) return '';
+  const [surname, ...rest] = words;
+  const initials = rest.map((word) => `${word.replace(/\.$/, '').charAt(0)}.`).join('');
+  return initials ? `${surname} ${initials}` : surname;
+}
+
+/** Академические часы пары: 45 минут — час. */
+export const academicHours = (event) => Math.max(1, Math.round((toMinutes(event.end) - toMinutes(event.start)) / 45));
+
+/**
+ * Отчёт преподавателя за период: пары по дисциплинам и группам в часах, отмены и замены,
+ * посещаемость на его парах, мероприятия и задания, где он ответственный, и отчёты студентов по работам.
+ * Считаются прошедшие пары; отменённые идут отдельным списком и в часы не входят.
+ */
+export function teacherReport({ events, attendance = [], teacher, from, to, nowISO, nowTime }) {
+  const key = personKey(teacher);
+  const docs = new Map(attendance.map((doc) => [doc.eventId, doc]));
+  const own = events.filter((event) => !event.pending && event.date >= from && event.date <= to && personKey(event.responsible) === key && key);
+  const lessons = own.filter((event) => event.type === 'lesson').sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  const done = lessons.filter((event) => !event.cancelled && (event.date < nowISO || (event.date === nowISO && event.end <= nowTime)));
+  const rows = new Map();
+  const visits = { present: 0, late: 0, absent: 0, excused: 0, unmarked: 0 };
+  for (const event of done) {
+    const discipline = disciplineTitle(event.title);
+    const group = event.schedule?.group || '';
+    const id = `${discipline}|${group}`;
+    if (!rows.has(id)) rows.set(id, { discipline, group, pairs: 0, hours: 0, exams: 0, practice: 0, present: 0, absent: 0 });
+    const row = rows.get(id);
+    row.pairs += 1;
+    row.hours += academicHours(event);
+    if (event.schedule?.exam) row.exams += 1;
+    if (event.schedule?.practice) row.practice += 1;
+    for (const mark of rollCall(event, docs.get(event.id), nowISO, nowTime, events)) {
+      if (mark.status === 'present') {
+        visits.present += 1;
+        row.present += 1;
+        if (mark.late > 0) visits.late += 1;
+      } else if (mark.status === 'absent') {
+        visits.absent += 1;
+        row.absent += 1;
+      } else if (mark.status === 'unmarked' || mark.status === 'pending') visits.unmarked += 1;
+      else visits.excused += 1;
+    }
+  }
+  const byDiscipline = [...rows.values()].sort((a, b) => a.discipline.localeCompare(b.discipline, 'ru') || a.group.localeCompare(b.group, 'ru'));
+  const counted = visits.present + visits.absent;
+  const activities = own.filter((event) => event.type !== 'lesson' && !event.cancelled).sort((a, b) => a.date.localeCompare(b.date))
+    .map((event) => ({ id: event.id, date: event.date, type: event.type, title: event.title, people: event.participants.length, place: event.place ?? '' }));
+  // Работы по его событиям со сроком в периоде: сколько отчётов принято, ждёт проверки, на доработке и не сдано.
+  const moment = `${nowISO}T${nowTime}`;
+  const works = own.filter((event) => !event.cancelled).flatMap((event) => worksOf(event)
+    .filter((work) => work.due.slice(0, 10) >= from && work.due.slice(0, 10) <= to)
+    .map((work) => {
+      const sum = workSummary(work);
+      return { title: work.main ? event.title : t2(work.title, event.title), due: work.due, accepted: sum.done, sent: sum.sent, rework: sum.rework, missing: sum.missing, total: sum.total, overdue: work.due <= moment };
+    }))
+    .sort((a, b) => a.due.localeCompare(b.due));
+  return {
+    teacher,
+    from,
+    to,
+    byDiscipline,
+    totals: {
+      pairs: done.length,
+      hours: byDiscipline.reduce((sum, row) => sum + row.hours, 0),
+      cancelled: lessons.filter((event) => event.cancelled).length,
+      changed: done.filter((event) => event.schedule?.changed).length,
+      attendance: counted ? Math.round((visits.present / counted) * 100) : null,
+      ...visits,
+      activities: activities.length,
+      accepted: works.reduce((sum, work) => sum + work.accepted, 0),
+      waiting: works.reduce((sum, work) => sum + work.sent, 0),
+    },
+    cancelled: lessons.filter((event) => event.cancelled).map((event) => ({ date: event.date, start: event.start, title: event.title, group: event.schedule?.group || '', reason: event.cancelReason || '' })),
+    changed: done.filter((event) => event.schedule?.changed).map((event) => ({ date: event.date, start: event.start, title: event.title, group: event.schedule?.group || '', place: event.place ?? '' })),
+    activities,
+    works,
+  };
+}
+
+/** Все преподаватели, у кого за период были пары или события: для сводной таблицы учебной части. */
+export function teacherNames(events, directoryTeachers, from, to) {
+  const names = new Map();
+  for (const ref of directoryTeachers) names.set(personKey(ref.name), ref.name);
+  for (const event of events) {
+    if (event.date < from || event.date > to || !event.responsible) continue;
+    const key = personKey(event.responsible);
+    if (!names.has(key)) names.set(key, event.responsible);
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b, 'ru'));
+}

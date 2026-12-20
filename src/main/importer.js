@@ -5,7 +5,7 @@ const { parseSchedule, planImport, scheduleConflicts } = require('./schedule');
 
 const key = (text) => String(text ?? '').trim().toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/\s+/g, ' ');
 
-/** «Павлова Анна Григорьевна» и «Павлова А. Г.» → «павлова а.г.»: так сравниваются преподаватели. */
+/** «Сидорова Анна Петровна» и «Сидорова А. П.» → «сидорова а.п.»: так сравниваются преподаватели. */
 function shortName(name) {
   const words = String(name ?? '').replace(/\./g, '. ').split(/\s+/).filter(Boolean);
   if (!words.length) return '';

@@ -850,6 +850,7 @@ function registerHandlers() {
     memoFrom: config.memoFrom,
     memoSigner: config.memoSigner,
     reportTo: config.reportTo,
+    teacherName: config.teacherName,
     version: app.getVersion(),
     platform: process.platform,
   }));
@@ -872,6 +873,7 @@ function registerHandlers() {
         memoFrom: String(settings.memoFrom ?? '').trim() || config.memoFrom,
         memoSigner: String(settings.memoSigner ?? '').trim() || config.memoSigner,
         reportTo: String(settings.reportTo ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || config.reportTo,
+        teacherName: 'teacherName' in settings ? String(settings.teacherName ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) : config.teacherName,
       };
       saveConfig(homeDir(), config);
       nativeTheme.themeSource = config.theme;

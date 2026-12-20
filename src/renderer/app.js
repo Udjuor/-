@@ -2,7 +2,7 @@ import { CANCEL_REASONS, JOURNAL_ACTIONS, JOURNAL_FIELD_LABELS, SIGNAL_ABSENT_WE
 import { qrPath } from './qr.mjs';
 import {
   ABSENCE_REASONS, ABSENT_FROM_MINUTE, EVENT_TYPES, STUDY_DAY, isAllDay, MAX_REPEATS, REPEATS, practiceSpan, repeatDates, seriesFrom, LATE_FROM_MINUTE, actualStart, countsLateness, startDelay, OWN_CAMERA, activeNotices, addDays, addMonths, buildReport, busyFrom, TEMPLATE_FIELDS, deadlineAlerts, deadlineList, deadlineState, equipmentCount, equipmentGroup, equipmentLabel, equipmentNow, groupEquipment, EQUIPMENT_GROUPS, OTHER_EQUIPMENT_GROUP, eventState, eventsOn, findConflicts, freeStock, fromISO, groupMembers, memoApplies, memoData, fromMinutes, hourRange, layoutDay,
-  monthWeeks, nameKey, inRoom, roomDay, roomOf, placeConflicts, disciplineTitle, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
+  monthWeeks, nameKey, inRoom, roomDay, roomOf, placeConflicts, disciplineTitle, teacherReport, teacherNames, personKey, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
 } from './logic.mjs';
 
 import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
@@ -2656,7 +2656,7 @@ const canManage = () => !isClient();
 
 /** Клиент на панели не показывает разделы преподавателя. Запрет проверяется и в основном процессе. */
 function applyEdition() {
-  for (const id of ['open-catalog', 'open-reports', 'notices-open', 'open-journal', 'open-chronicle', 'open-devreport', 'open-schedule']) $(id).hidden = isClient();
+  for (const id of ['open-catalog', 'open-reports', 'notices-open', 'open-journal', 'open-chronicle', 'open-devreport', 'open-schedule', 'open-teacherreport', 'open-myreport']) $(id).hidden = isClient();
 }
 
 /* Отметки на паре */
@@ -4464,6 +4464,130 @@ function drawMisconduct() {
   measures.addEventListener('change', () => $('mc-preview').replaceChildren(misconductSheet()));
 }
 
+/*
+ * Отчёт преподавателя для учебной части: пары по дисциплинам и группам в часах, отмены и замены,
+ * посещаемость, мероприятия и задания, отчёты студентов. Один преподаватель или сводка по всем.
+ */
+const teacherReportState = { teacher: '', period: 'month', from: '', to: '' };
+
+function teacherPeriod(kind) {
+  const today = now().iso;
+  const monthStart = `${today.slice(0, 7)}-01`;
+  if (kind === 'last') {
+    const start = addMonths(monthStart, -1);
+    return { from: start, to: addDays(monthStart, -1) };
+  }
+  if (kind === 'semester') return { from: semesterOf(today).from, to: today };
+  if (kind === 'custom') return { from: teacherReportState.from || monthStart, to: teacherReportState.to || today };
+  return { from: monthStart, to: today };
+}
+
+function teacherSheet() {
+  const clock = now();
+  const { from, to } = teacherPeriod(teacherReportState.period);
+  const long = (iso) => fmt(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+  const typeLabel = (type) => t(typeName(type));
+  const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map((name) => h('th', {}, name)))), h('tbody', {}, rows));
+  const cell = (value) => h('td', {}, String(value));
+  if (!teacherReportState.teacher) {
+    // Сводка по всем преподавателям за период.
+    const names = teacherNames(state.allEvents, refsOf('teacher'), from, to);
+    const reports = names.map((teacher) => teacherReport({ events: state.allEvents, attendance: state.attendance, teacher, from, to, nowISO: clock.iso, nowTime: clock.time }))
+      .filter((report) => report.totals.pairs || report.totals.cancelled || report.totals.activities || report.works.length);
+    return h('article', { class: 'paper teacherpaper' },
+      h('h2', {}, t('Сводка по преподавателям')),
+      h('p', { class: 'docdate' }, t('За период с {0} по {1}', [long(from), long(to)])),
+      reports.length
+        ? table([t('Преподаватель'), t('Пар'), t('Часов'), t('Отменено'), t('Замен'), t('Посещаемость'), t('Мероприятий и заданий'), t('Отчётов принято'), t('Ждут проверки')],
+          reports.map((report) => h('tr', {}, cell(report.teacher), cell(report.totals.pairs), cell(report.totals.hours), cell(report.totals.cancelled), cell(report.totals.changed),
+            cell(report.totals.attendance === null ? '—' : `${report.totals.attendance}%`), cell(report.totals.activities), cell(report.totals.accepted), cell(report.totals.waiting))))
+        : h('p', {}, t('За этот период пар и событий нет.')));
+  }
+  const report = teacherReport({ events: state.allEvents, attendance: state.attendance, teacher: teacherReportState.teacher, from, to, nowISO: clock.iso, nowTime: clock.time });
+  const sum = report.totals;
+  return h('article', { class: 'paper teacherpaper' },
+    h('h2', {}, t('Отчёт преподавателя')),
+    h('p', {}, h('strong', {}, report.teacher)),
+    h('p', { class: 'docdate' }, t('За период с {0} по {1}', [long(from), long(to)])),
+    h('ul', {},
+      h('li', {}, t('Проведено пар: {0}, академических часов: {1}.', [sum.pairs, sum.hours])),
+      h('li', {}, t('Отменено пар: {0}; пар по изменённому расписанию: {1}.', [sum.cancelled, sum.changed])),
+      h('li', {}, sum.attendance === null ? t('Посещаемость: отметок нет.') : t('Посещаемость: {0}% (присутствовали {1}, из них опоздали {2}; без причины отсутствовали {3}; по уважительной причине {4}).', [sum.attendance, sum.present, sum.late, sum.absent, sum.excused])),
+      sum.unmarked > 0 && h('li', {}, t('Не отмечено на парах: {0} отметок.', [sum.unmarked])),
+      h('li', {}, t('Мероприятий, заданий и практик: {0}; отчётов студентов принято: {1}, ждут проверки: {2}.', [sum.activities, sum.accepted, sum.waiting]))),
+    h('h3', {}, t('Пары по дисциплинам и группам')),
+    report.byDiscipline.length
+      ? table([t('Дисциплина'), t('Группа'), t('Пар'), t('Часов'), t('Из них экзаменов'), t('Посещаемость')], report.byDiscipline.map((row) => h('tr', {},
+        cell(row.discipline), cell(row.group || '—'), cell(row.pairs), cell(row.hours), cell(row.exams || ''),
+        cell(row.present + row.absent ? `${Math.round((row.present / (row.present + row.absent)) * 100)}%` : '—'))))
+      : h('p', {}, t('Проведённых пар за период нет.')),
+    report.cancelled.length > 0 && [h('h3', {}, t('Отменённые пары')),
+      table([t('Дата'), t('Время'), t('Дисциплина'), t('Группа'), t('Причина')], report.cancelled.map((item) => h('tr', {}, cell(shortDay(item.date)), cell(item.start), cell(item.title), cell(item.group || '—'), cell(item.reason || '—'))))],
+    report.changed.length > 0 && [h('h3', {}, t('Пары по изменённому расписанию')),
+      table([t('Дата'), t('Время'), t('Дисциплина'), t('Группа'), t('Аудитория')], report.changed.map((item) => h('tr', {}, cell(shortDay(item.date)), cell(item.start), cell(item.title), cell(item.group || '—'), cell(item.place || '—'))))],
+    report.activities.length > 0 && [h('h3', {}, t('Мероприятия, задания и практика')),
+      table([t('Дата'), t('Тип'), t('Название'), t('Участников')], report.activities.map((item) => h('tr', {}, cell(shortDay(item.date)), cell(typeLabel(item.type)), cell(item.title), cell(item.people))))],
+    report.works.length > 0 && [h('h3', {}, t('Отчёты студентов по работам')),
+      table([t('Работа'), t('Срок'), t('Принято'), t('Ждут проверки'), t('На доработке'), t('Не сдано')], report.works.map((work) => h('tr', {}, cell(work.title), cell(stampText(work.due)), cell(work.accepted), cell(work.sent), cell(work.rework), cell(work.missing))))],
+    h('p', { class: 'signature' }, t('Преподаватель ____________ {0}', [report.teacher])));
+}
+
+const teacherFileName = (ext) => {
+  const { from, to } = teacherPeriod(teacherReportState.period);
+  const who = teacherReportState.teacher || t('все преподаватели');
+  return t('Отчёт преподавателя {0} {1}–{2}.{3}', [who, from, to, ext]).replace(/[\\/:*?"<>|]/g, ' ');
+};
+
+async function saveTeacherWord() {
+  const result = await api.savePaperWord(wordBlocks(teacherSheet()), teacherFileName('docx'), t('Сохранить в Word'));
+  if (!result.ok) toast(t('Документ Word не сохранён: нет доступа к выбранной папке.'));
+  else if (result.value) toast(t('Отчёт сохранён в Word и открыт.'));
+}
+
+function openTeacherReport(teacher = '') {
+  Object.assign(teacherReportState, { teacher, period: 'month' });
+  drawTeacherReport();
+  $('teacherreport').showModal();
+}
+
+function drawTeacherReport() {
+  const dialog = $('teacherreport');
+  const range = teacherPeriod('semester');
+  const names = teacherNames(state.allEvents, refsOf('teacher'), range.from, now().iso);
+  const periods = [['month', t('Этот месяц')], ['last', t('Прошлый месяц')], ['semester', t('Семестр')], ['custom', t('Свой период')]];
+  const select = h('select', { id: 'tr-teacher', onchange: () => { teacherReportState.teacher = select.value; drawTeacherReport(); } },
+    h('option', { value: '' }, t('Все преподаватели — сводка')),
+    names.map((name) => h('option', { value: name, selected: personKey(name) === personKey(teacherReportState.teacher) }, name)));
+  const { from, to } = teacherPeriod(teacherReportState.period);
+  const dates = teacherReportState.period === 'custom' && h('div', { class: 'daterow' },
+    h('input', { type: 'date', id: 'tr-from', value: from, 'aria-label': t('С'), onchange: (e) => { teacherReportState.from = e.target.value; drawTeacherReport(); } }),
+    h('input', { type: 'date', id: 'tr-to', value: to, 'aria-label': t('По'), onchange: (e) => { teacherReportState.to = e.target.value; drawTeacherReport(); } }));
+  dialog.replaceChildren(
+    h('div', { class: 'sheethead' }, h('h2', {}, t('Отчёт преподавателя')), closeButton(dialog)),
+    h('div', { class: 'tabs weektools', role: 'group', 'aria-label': t('Период') },
+      periods.map(([id, label]) => h('button', { type: 'button', 'data-period': id, 'aria-pressed': String(teacherReportState.period === id), onclick: () => { teacherReportState.period = id; drawTeacherReport(); } }, label))),
+    h('div', { class: 'sheetbody' },
+      h('label', { class: 'field' }, h('span', { class: 'label' }, t('Преподаватель')), select, dates,
+        h('p', { class: 'help' }, t('Пары берутся из загруженного расписания и событий, где преподаватель указан ответственным.'))),
+      h('div', { class: 'paperview', id: 'tr-preview' }, teacherSheet())),
+    h('div', { class: 'sheetfoot' },
+      printButtons(teacherSheet, () => teacherFileName('pdf')),
+      h('button', { class: 'plain', type: 'button', id: 'tr-word', onclick: saveTeacherWord }, t('Сохранить в Word'))),
+  );
+}
+
+/** «Мой отчёт»: одна кнопка — отчёт за текущий месяц в Word по ФИО этого компьютера. */
+async function myReport() {
+  const name = state.settings?.teacherName;
+  if (!name) {
+    toast(t('Укажите в настройках, чей это компьютер: по ФИО собирается отчёт.'));
+    openSettings();
+    return;
+  }
+  Object.assign(teacherReportState, { teacher: name, period: 'month' });
+  await saveTeacherWord();
+}
+
 /**
  * Лист на бумаге → блоки документа Word: адресат справа, заголовок по центру, текст по ширине
  * с абзацным отступом, список с тире, таблица, подпись с отступом сверху.
@@ -5329,6 +5453,7 @@ async function openSettings() {
   const memoFrom = h('input', { id: 's-memo-from', value: current.memoFrom, autocomplete: 'off', maxlength: 60 });
   const memoSigner = h('input', { id: 's-memo-signer', value: current.memoSigner, autocomplete: 'off', maxlength: 60 });
   const reportTo = h('input', { id: 's-report-to', value: current.reportTo ?? '', autocomplete: 'off', maxlength: 200 });
+  const teacherName = h('input', { id: 's-teacher', value: current.teacherName ?? '', list: 's-teachers', autocomplete: 'off', maxlength: 80, placeholder: t('Например, Сидорова А. П.') });
   const showAll = h('input', { id: 's-all', type: 'checkbox', checked: current.showAll });
   let theme = current.theme;
   const themeRow = h('div', { class: 'targets', role: 'group', 'aria-labelledby': 'l-theme' });
@@ -5376,6 +5501,7 @@ async function openSettings() {
         memoFrom: memoFrom.value,
         memoSigner: memoSigner.value,
         reportTo: reportTo.value,
+        teacherName: teacherName.value,
       });
       if (!result.ok) {
         message.textContent = result.code === 'short-key' ? t('Ключ сети должен быть не короче 12 символов') : t('Настройки не сохранены: нет доступа к файлу настроек.');
@@ -5406,6 +5532,11 @@ async function openSettings() {
         h('label', { for: 's-name' }, t('Название устройства')),
         name,
         h('p', { class: 'help' }, t('Например, «Ауд. 204» или «Кабинет Лебедевой». Его увидят на других устройствах.'))),
+      h('div', { class: 'setting field' },
+        h('label', { for: 's-teacher' }, t('Чей это компьютер')),
+        teacherName,
+        h('datalist', { id: 's-teachers' }, refsOf('teacher').map((ref) => h('option', { value: ref.name }))),
+        h('p', { class: 'help' }, t('ФИО преподавателя. По нему кнопка «Мой отчёт» собирает отчёт за месяц. Пусто — общий компьютер.'))),
       h('section', { class: 'setting' },
         h('h3', { class: 'settinghead' }, t('Служебная записка')),
         h('div', { class: 'field' },
@@ -6638,7 +6769,7 @@ function tick() {
 /** Панель общая: после паузы возвращается к текущей неделе. */
 function resetIdle() {
   state.lastActivity = Date.now();
-  if (['form', 'preferences', 'catalog', 'roll', 'reports', 'paper', 'memo', 'welcome', 'gear', 'notices', 'deadlines', 'journal', 'netcheck', 'handin', 'rolestats', 'proposals', 'groupweek', 'chronicle', 'grade', 'studentfile', 'schedule'].some((id) => $(id)?.open)) return;
+  if (['form', 'preferences', 'catalog', 'roll', 'reports', 'paper', 'memo', 'welcome', 'gear', 'notices', 'deadlines', 'journal', 'netcheck', 'handin', 'rolestats', 'proposals', 'groupweek', 'chronicle', 'grade', 'studentfile', 'schedule', 'teacherreport'].some((id) => $(id)?.open)) return;
   if ($('details').open) $('details').close();
   // Панель, привязанная к аудитории, возвращается к экрану своей аудитории.
   state.view = myRoom() ? 'room' : 'week';
@@ -6678,6 +6809,8 @@ function wire() {
   $('open-signals').addEventListener('click', openSignals);
   $('notices-open').addEventListener('click', openNotices);
   $('open-reports').addEventListener('click', openReports);
+  $('open-teacherreport').addEventListener('click', () => openTeacherReport());
+  $('open-myreport').addEventListener('click', myReport);
   $('open-catalog').addEventListener('click', () => {
     catalog.message = '';
     drawCatalog({ fromTop: true });

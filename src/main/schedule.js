@@ -10,7 +10,7 @@ const { readZip } = require('./memo');
 
 const DAY_NAMES = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];
 const TIME_RANGE = /^(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})$/;
-// Фамилия с инициалами: «Гармаева А.Д-Н.», «Попова Л.В.», «Степанов С. Н.», «Никифоров Дь.Г.».
+// Фамилия с инициалами: «Лебедева А.Д-Н.», «Попова Л.В.», «Степанов С. Н.», «Егоров Дь.Г.».
 const TEACHER = /[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?\s+[А-ЯЁ][а-яё]?\.\s?(?:[А-ЯЁ][а-яё]?(?:-[А-ЯЁ])?\.?)?/u;
 const TEACHER_AT_END = new RegExp(`(${TEACHER.source})\\s*$`, 'u');
 const TEACHER_ONLY = new RegExp(`^\\s*${TEACHER.source}\\s*(?:,\\s*${TEACHER.source}\\s*)*$`, 'u');
@@ -136,7 +136,7 @@ function timeFrom(text) {
  */
 function lessonParts(text) {
   const pieces = clean(text).split('//').map(clean).filter(Boolean);
-  // «Индивидуальные занятия// Степанов С.Н.» — двойная черта вместо одинарной перед фамилией.
+  // «Индивидуальные занятия// Волков С.Н.» — двойная черта вместо одинарной перед фамилией.
   const merged = [];
   for (const piece of pieces) {
     if (merged.length && TEACHER_ONLY.test(piece) && !merged.at(-1).includes('/')) merged[merged.length - 1] += `/ ${piece}`;

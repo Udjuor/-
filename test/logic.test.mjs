@@ -1198,3 +1198,40 @@ test('отчёт о работе: ждёт проверки — без балл�
   const accepted = task({ Аня: 'done', Боря: 'done' }, { Аня: '2026-11-04T12:00', Боря: '2026-11-06T09:00' });
   assert.deepEqual(points(accepted), { Аня: ['task'], Боря: ['taskLate'], Вера: ['taskMissed'] });
 });
+
+test('отчёт преподавателя: часы по дисциплинам и группам, отмены, замены, посещаемость, работы', () => {
+  assert.equal(L.personKey('Сидорова Анна Петровна'), 'сидорова а.п.');
+  assert.equal(L.personKey('Сидорова А.П.'), 'сидорова а.п.');
+  assert.equal(L.personKey('сидорова а. п.'), 'сидорова а.п.');
+  assert.equal(L.personKey(''), '');
+  const lesson = (id, date, extra = {}) => ({ id, type: 'lesson', title: 'Химия', date, start: '09:00', end: '10:30', responsible: 'Сидорова А.П.', participants: ['Аня', 'Боря'], equipment: [], schedule: { week: '2026-12-21', key: id, group: 'ХТ-26' }, ...extra });
+  const events = [
+    lesson('l1', '2026-12-21'),
+    lesson('l2', '2026-12-22', { schedule: { week: '2026-12-21', key: 'l2', group: 'ХТ-26', changed: true } }),
+    lesson('l3', '2026-12-22', { title: 'Химия — экзамен', start: '11:00', end: '12:30', schedule: { week: '2026-12-21', key: 'l3', group: 'ХТ-25-1', exam: true } }),
+    lesson('l4', '2026-12-23', { cancelled: true, cancelReason: 'Замена в расписании' }),
+    lesson('l5', '2026-12-24'), // ещё не прошла
+    lesson('x', '2026-12-21', { responsible: 'Иванов И.И.' }),
+    { id: 'e1', type: 'event', title: 'Олимпиада', date: '2026-12-22', start: '14:00', end: '16:00', responsible: 'Сидорова Анна Петровна', participants: ['Аня'], equipment: [],
+      works: [{ id: 'w', kind: 'news', title: 'Новость', assignees: ['Аня', 'Боря'], due: '2026-12-23T18:00', handIn: { Аня: 'done', Боря: 'sent' }, handInAt: { Аня: '2026-12-23T10:00', Боря: '2026-12-23T11:00' } }] },
+    { id: 'm1', type: 'meeting', title: 'Собрание', date: '2026-12-23', start: '15:00', end: '16:00', responsible: 'Сидорова А.П.', participants: [], equipment: [], pending: true },
+  ];
+  const at = (date) => new Date(`${date}T09:00`).toISOString();
+  const attendance = [
+    { eventId: 'l1', marks: { Аня: { status: 'present', at: at('2026-12-21') }, Боря: { status: 'absent', at: at('2026-12-21') } } },
+    { eventId: 'l2', marks: { Аня: { status: 'present', at: at('2026-12-22') }, Боря: { status: 'present', at: at('2026-12-22') } } },
+  ];
+  const report = L.teacherReport({ events, attendance, teacher: 'Сидорова Анна Петровна', from: '2026-12-01', to: '2026-12-31', nowISO: '2026-12-23', nowTime: '20:00' });
+  assert.deepEqual(report.byDiscipline.map((row) => [row.discipline, row.group, row.pairs, row.hours, row.exams]), [['Химия', 'ХТ-25-1', 1, 2, 1], ['Химия', 'ХТ-26', 2, 4, 0]]);
+  assert.equal(report.totals.pairs, 3);
+  assert.equal(report.totals.hours, 6);
+  assert.equal(report.totals.cancelled, 1);
+  assert.equal(report.cancelled[0].reason, 'Замена в расписании');
+  assert.equal(report.totals.changed, 1);
+  assert.equal(report.totals.attendance, 75);
+  assert.equal(report.totals.unmarked, 2, 'неотмеченная пара не считается прогулом');
+  assert.deepEqual(report.activities.map((item) => item.title), ['Олимпиада'], 'собрание на согласовании не входит');
+  assert.deepEqual(report.works.map((work) => [work.accepted, work.sent, work.missing]), [[1, 1, 0]]);
+  assert.equal(report.totals.waiting, 1);
+  assert.deepEqual(L.teacherNames(events, [{ name: 'Сидорова Анна Петровна' }], '2026-12-01', '2026-12-31'), ['Иванов И.И.', 'Сидорова Анна Петровна']);
+});

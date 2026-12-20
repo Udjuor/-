@@ -54,14 +54,14 @@ function sample(overrides = {}) {
     Object.assign(cells, { [`B${row}`]: String(i + 1), [`C${row}`]: time, [`G${row}`]: String(i + 1), [`H${row}`]: time });
   });
   Object.assign(cells, {
-    D9: 'Обществознание/ Лупанов А.А.', E9: '220',
-    D10: 'Обществознание/ Лупанов А.А.', E10: '220',
-    D11: 'Классический танец 1гр./ Павлова А.Г.// Народный танец 2гр./ Гармаева А.Д-Н.', E11: '216/ф',
-    D12: { text: 'Учебная практика (постановка)/ Степанова С.Т.', style: 2 }, E12: '216',
-    I9: { text: 'Бальный танец/ Попова Т.Н./ЭКЗАМЕН', style: 1 }, J9: '203',
-    I10: 'Бальный танец/ Попова Т.Н./ЭКЗАМЕН', J10: '203',
+    D9: 'Обществознание/ Орлов А.А.', E9: '220',
+    D10: 'Обществознание/ Орлов А.А.', E10: '220',
+    D11: 'Классический танец 1гр./ Сидорова А.П.// Народный танец 2гр./ Лебедева А.Д-Н.', E11: '216/ф',
+    D12: { text: 'Учебная практика (постановка)/ Морозова С.Т.', style: 2 }, E12: '216',
+    I9: { text: 'Бальный танец/ Зайцева Т.Н./ЭКЗАМЕН', style: 1 }, J9: '203',
+    I10: 'Бальный танец/ Зайцева Т.Н./ЭКЗАМЕН', J10: '203',
     I11: 'Физическая культураАлексеев А.А.', J11: 'ЯМК',
-    I12: 'Индивидуальные занятия// Степанов С.Н.', J12: '220',
+    I12: 'Индивидуальные занятия// Волков С.Н.', J12: '220',
     ...overrides,
   });
   return workbook(cells);
@@ -74,14 +74,14 @@ test('неделя из заголовка, в том числе через Но
 });
 
 test('ячейка урока: подгруппы, две части, экзамен, фамилия без черты', () => {
-  assert.deepEqual(lessonParts('Культура речи в СМИ 1гр./ Бандерова А.А.'), [{ discipline: 'Культура речи в СМИ', teacher: 'Бандерова А.А.', subgroup: '1', exam: false }]);
-  assert.deepEqual(lessonParts('Классический танец 1гр./ Павлова А.Г.// Народный танец 2гр./ Гармаева А.Д-Н.').map((p) => [p.discipline, p.teacher, p.subgroup]),
-    [['Классический танец', 'Павлова А.Г.', '1'], ['Народный танец', 'Гармаева А.Д-Н.', '2']]);
-  assert.deepEqual(lessonParts('Бальный танец 2гр./ Попова Т.Н./ЭКЗАМЕН')[0], { discipline: 'Бальный танец', teacher: 'Попова Т.Н.', subgroup: '2', exam: true });
+  assert.deepEqual(lessonParts('Культура речи в СМИ 1гр./ Кузнецова А.А.'), [{ discipline: 'Культура речи в СМИ', teacher: 'Кузнецова А.А.', subgroup: '1', exam: false }]);
+  assert.deepEqual(lessonParts('Классический танец 1гр./ Сидорова А.П.// Народный танец 2гр./ Лебедева А.Д-Н.').map((p) => [p.discipline, p.teacher, p.subgroup]),
+    [['Классический танец', 'Сидорова А.П.', '1'], ['Народный танец', 'Лебедева А.Д-Н.', '2']]);
+  assert.deepEqual(lessonParts('Бальный танец 2гр./ Зайцева Т.Н./ЭКЗАМЕН')[0], { discipline: 'Бальный танец', teacher: 'Зайцева Т.Н.', subgroup: '2', exam: true });
   assert.equal(lessonParts('Физическая культураАлексеев А.А.')[0].teacher, 'Алексеев А.А.');
-  assert.deepEqual(lessonParts('Индивидуальные занятия// Степанов С.Н.').map((p) => [p.discipline, p.teacher]), [['Индивидуальные занятия', 'Степанов С.Н.']]);
+  assert.deepEqual(lessonParts('Индивидуальные занятия// Волков С.Н.').map((p) => [p.discipline, p.teacher]), [['Индивидуальные занятия', 'Волков С.Н.']]);
   assert.deepEqual(lessonParts('Индивидуальные занятия').map((p) => p.teacher), ['']);
-  assert.equal(lessonParts('Индивидуальные занятия/ Никифоров Дь.Г.')[0].teacher, 'Никифоров Дь.Г.');
+  assert.equal(lessonParts('Индивидуальные занятия/ Егоров Дь.Г.')[0].teacher, 'Егоров Дь.Г.');
 });
 
 test('разбор файла: группы, пары из двух часов, подгруппы, изменения и практика', () => {
@@ -116,7 +116,7 @@ test('конфликты: аудитория, преподаватель, пот
     l('СКД-25', 'Физическая культура', 'Алексеев А.А.', 'ЯМК'),
     l('ЭХТ-23', 'Физическая культура', 'Алексеев А.А.', 'ЯМК'),
     l('ТТ-24', 'Индивидуальные занятия', 'Боппоенова М.Г.', '214'),
-    l('ХТ-24', 'Индивидуальные занятия', 'Попова Т.Н.', '214'),
+    l('ХТ-24', 'Индивидуальные занятия', 'Зайцева Т.Н.', '214'),
     l('ХД-23', 'Хоровой класс', 'Егорова Л.В.', '110'),
   ], { rooms: [{ name: 'ЯМК', outside: true }], disciplines: [{ name: 'Хоровой класс', rooms: ['121'] }] });
   assert.deepEqual(found.map((c) => c.kind).sort(), ['discipline-room', 'room', 'teacher']);
@@ -153,9 +153,9 @@ test('план загрузки: изменённое обновляется, п
 });
 
 test('краткое имя преподавателя для сравнения', () => {
-  assert.equal(shortName('Павлова Анна Григорьевна'), 'павлова а.г.');
-  assert.equal(shortName('Павлова А. Г.'), 'павлова а.г.');
-  assert.equal(shortName('Никифоров Дь.Г.'), 'никифоров дь.г.');
+  assert.equal(shortName('Сидорова Анна Петровна'), 'сидорова а.п.');
+  assert.equal(shortName('Сидорова А. П.'), 'сидорова а.п.');
+  assert.equal(shortName('Егоров Дь.Г.'), 'егоров дь.г.');
 });
 
 test('загрузка в хранилище: справочники, студенты в перекличке, повторная загрузка не меняет отметки', async (t) => {
@@ -166,11 +166,11 @@ test('загрузка в хранилище: справочники, студе
   const sub = await store.saveRef({ kind: 'group', name: 'ХТ-25-1' });
   await store.saveRef({ kind: 'student', name: 'Иванова Анна', groupId: sub.id });
   await store.saveRef({ kind: 'student', name: 'Петров Пётр', groupId: group.id });
-  await store.saveRef({ kind: 'teacher', name: 'Лупанов Алексей Андреевич' });
+  await store.saveRef({ kind: 'teacher', name: 'Орлов Алексей Андреевич' });
 
   const preview = await previewImport(store, sample());
   assert.deepEqual(preview.refs.groups, ['ФВТ-24']);
-  assert.ok(!preview.refs.teachers.includes('Лупанов А.А.'));
+  assert.ok(!preview.refs.teachers.includes('Орлов А.А.'));
   assert.ok(preview.refs.rooms.includes('216') && preview.refs.rooms.includes('ф'));
   assert.ok(preview.warnings.some((w) => w.includes('ХТ-25-2')));
   const result = await applyImport(store, preview);
