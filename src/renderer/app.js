@@ -2,7 +2,7 @@ import { CANCEL_REASONS, JOURNAL_ACTIONS, JOURNAL_FIELD_LABELS, SIGNAL_ABSENT_WE
 import { qrPath } from './qr.mjs';
 import {
   ABSENCE_REASONS, ABSENT_FROM_MINUTE, EVENT_TYPES, STUDY_DAY, isAllDay, MAX_REPEATS, REPEATS, practiceSpan, repeatDates, seriesFrom, LATE_FROM_MINUTE, actualStart, countsLateness, startDelay, OWN_CAMERA, activeNotices, addDays, addMonths, buildReport, busyFrom, TEMPLATE_FIELDS, deadlineAlerts, deadlineList, deadlineState, equipmentCount, equipmentGroup, equipmentLabel, equipmentNow, groupEquipment, EQUIPMENT_GROUPS, OTHER_EQUIPMENT_GROUP, eventState, eventsOn, findConflicts, freeStock, fromISO, groupMembers, memoApplies, memoData, fromMinutes, hourRange, layoutDay,
-  monthWeeks, nameKey, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
+  monthWeeks, nameKey, inRoom, roomDay, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
 } from './logic.mjs';
 
 import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
@@ -75,6 +75,7 @@ const timeRange = (e) => (isAllDay(e) ? t('Весь день, {0}–{1}', [e.sta
 const peopleCount = (n) => tp('people', n);
 
 function periodTitle() {
+  if (state.view === 'room') return t('Аудитория {0} · {1}', [myRoom()?.name ?? '', fmt(state.date, { weekday: 'long', day: 'numeric', month: 'long' })]);
   if (state.view === 'day') return capitalize(fmt(state.date, { weekday: 'long', day: 'numeric', month: 'long' }));
   if (state.view === 'month') return capitalize(fmt(state.date, { month: 'long', year: 'numeric' }));
   const days = weekDays(state.date);
@@ -396,7 +397,11 @@ function render() {
   }
   const board = $('board');
   board.replaceChildren();
-  if (state.view === 'month') renderMonth(board);
+  const roomButton = document.querySelector('.views [data-view=room]');
+  if (roomButton) roomButton.hidden = !myRoom();
+  if (state.view === 'room' && !myRoom()) state.view = 'week';
+  if (state.view === 'room') renderRoom(board);
+  else if (state.view === 'month') renderMonth(board);
   else if (state.view === 'week') renderWeek(board);
   else {
     const strip = deadlineStrip([state.date]);
@@ -413,6 +418,75 @@ function move(direction) {
   if (state.view === 'month') state.date = addMonths(state.date, direction);
   else state.date = addDays(state.date, state.view === 'week' ? 7 * direction : direction);
   render();
+}
+
+/* Аудитория панели */
+
+/** Выбор аудитории, где стоит это устройство. Сохраняется сразу и расходится по сети. */
+function roomPicker(id) {
+  const rooms = refsOf('room').filter((room) => !room.outside);
+  if (!rooms.length) return null;
+  const status = h('p', { class: 'help', role: 'status' }, t('Панель покажет пары и события этой аудитории и вернётся к ним после паузы.'));
+  const select = h('select', {
+    id,
+    onchange: async () => {
+      const result = await api.bindRoom(select.value || null);
+      status.textContent = result.ok ? t('Сохранено.') : storeMessage(result);
+      await loadDirectory();
+      render();
+    },
+  }, h('option', { value: '' }, t('Не в аудитории')), rooms.map((room) => h('option', { value: room.id, selected: myRoom()?.id === room.id }, room.name)));
+  return h('div', { class: 'field settingnext' }, h('label', { for: id }, t('Где стоит это устройство')), select, status);
+}
+
+/** Аудитория, в которой стоит это устройство: его номер в списке панелей аудитории. */
+const myRoom = () => refsOf('room').find((room) => (room.panels ?? []).includes(state.settings?.deviceId)) ?? null;
+
+
+/** Пометки пары из расписания: замена, практика, экзамен, отмена. */
+function lessonBadges(event) {
+  return [
+    event.cancelled && h('span', { class: 'badge cancelled' }, t('Не состоится')),
+    event.schedule?.changed && h('span', { class: 'badge changed' }, t('Замена')),
+    event.schedule?.practice && h('span', { class: 'badge practice' }, t('Практика')),
+    event.schedule?.exam && h('span', { class: 'badge exam' }, t('Экзамен')),
+  ].filter(Boolean);
+}
+
+const eventGroup = (event) => event.schedule?.group || '';
+
+/** Главный экран панели: что сейчас в этой аудитории и что будет дальше сегодня. */
+function renderRoom(board) {
+  const room = myRoom();
+  const today = now();
+  const items = roomDay(state.allEvents, room, state.date);
+  const isToday = state.date === today.iso;
+  const current = isToday ? items.find((event) => !event.cancelled && event.start <= today.time && today.time < event.end) : null;
+  const next = isToday ? items.find((event) => !event.cancelled && event.start > today.time) : null;
+  const card = (event, label) => h('section', { class: `roomnow t-${event.type}` },
+    h('p', { class: 'roomlabel' }, label),
+    h('h2', {}, event.title),
+    h('p', { class: 'roomfacts' }, [timeRange(event), eventGroup(event), event.responsible].filter(Boolean).join(' · ')),
+    h('div', { class: 'badges' }, lessonBadges(event)),
+    h('div', { class: 'roomactions' },
+      takesAttendance(event) && !event.cancelled && h('button', { type: 'button', class: 'primary', id: 'room-roll', onclick: () => openRoll(event.id) }, t('Отметить присутствие')),
+      h('button', { type: 'button', class: 'plain', onclick: () => openEvent(event.id) }, t('Подробнее'))));
+  const changes = items.filter((event) => event.cancelled || event.schedule?.changed);
+  board.append(h('div', { class: 'roomscreen' },
+    current ? card(current, t('Сейчас')) : isToday && h('section', { class: 'roomnow free' },
+      h('p', { class: 'roomlabel' }, t('Сейчас')), h('h2', {}, t('Аудитория свободна')),
+      next && h('p', { class: 'roomfacts' }, t('Следующая пара в {0}', [next.start]))),
+    current && next && card(next, t('Дальше')),
+    changes.length > 0 && h('p', { class: 'roomchanges', role: 'status' }, t('Изменения сегодня: {0}', [changes.length])),
+    h('section', { class: 'roomlist' },
+      h('h3', {}, isToday ? t('Сегодня в аудитории') : t('В этот день в аудитории')),
+      items.length
+        ? h('ol', {}, items.map((event) => h('li', { class: [event.cancelled && 'cancelled', current?.id === event.id && 'now', isToday && event.end <= today.time && 'past'].filter(Boolean).join(' ') },
+          h('button', { type: 'button', class: 'roomrow', onclick: () => openEvent(event.id) },
+            h('span', { class: 'roomtime' }, timeRange(event)),
+            h('span', { class: 'roomtitle' }, h('strong', {}, event.title), h('span', {}, [eventGroup(event), event.responsible].filter(Boolean).join(' · '))),
+            h('span', { class: 'badges' }, lessonBadges(event))))))
+        : h('p', { class: 'help' }, t('Занятий и событий в аудитории нет.')))));
 }
 
 /* Данные */
@@ -439,6 +513,12 @@ async function refresh() {
   }
   if (changed || bannerChanged) render();
   await loadDirectory();
+  // Панель, которую поставили в аудиторию, при запуске открывает экран этой аудитории.
+  if (!state.roomShown && isClient() && myRoom()) {
+    state.roomShown = true;
+    state.view = 'room';
+    render();
+  }
   await loadAttendance();
   await loadDevices();
   await loadProposals();
@@ -4893,6 +4973,7 @@ function openWelcome() {
       current.edition !== 'client' && h('div', { class: 'field settingnext' }, h('span', { class: 'label' }, t('Как используется это устройство?')),
         choiceRow([['room', t('Панель в аудитории')], ['teacher', t('Компьютер преподавателя')]], draft.showAll ? 'teacher' : 'room', (id) => { draft.showAll = id === 'teacher'; }),
         h('p', { class: 'help' }, t('Преподаватель видит мероприятия всех устройств.'))),
+      roomPicker('w-room'),
     ],
     () => {
       if (current.hasKey) return [h('h3', { class: 'settinghead' }, t('Обмен между устройствами')), h('p', { class: 'help' }, t('Ключ сети уже задан.')), accessInput()];
@@ -5165,6 +5246,7 @@ async function openSettings() {
         h('span', { class: 'label', id: 'l-size' }, t('Размер интерфейса')),
         sizeRow,
         h('p', { class: 'help' }, t('Настраивается отдельно на каждом устройстве. Для большой панели подойдёт «Крупный».'))),
+      roomPicker('s-room'),
       ...(isClient() ? [] : [
       h('div', { class: 'setting field' },
         h('label', { for: 's-name' }, t('Название устройства')),
@@ -6404,7 +6486,8 @@ function resetIdle() {
   state.lastActivity = Date.now();
   if (['form', 'preferences', 'catalog', 'roll', 'reports', 'paper', 'memo', 'welcome', 'gear', 'notices', 'deadlines', 'journal', 'netcheck', 'handin', 'rolestats', 'proposals', 'groupweek', 'chronicle', 'grade', 'studentfile', 'schedule'].some((id) => $(id)?.open)) return;
   if ($('details').open) $('details').close();
-  state.view = 'week';
+  // Панель, привязанная к аудитории, возвращается к экрану своей аудитории.
+  state.view = myRoom() ? 'room' : 'week';
   state.date = now().iso;
   // На общей панели вкладка тоже возвращается к «Всё».
   if (isClient()) state.tab = 'all';

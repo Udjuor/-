@@ -1141,3 +1141,21 @@ test('группы техники: своя группа или по назва�
     ['Камеры', ['А-камера', 'Б-камера']], ['Звук', ['Микрофон']], ['Мой набор', ['Пульт']], ['Прочее', ['Чайник']],
   ]);
 });
+
+test('экран аудитории: пары по названию, другому написанию и части «216/ф»', async () => {
+  const { inRoom, roomDay } = await import('../src/renderer/logic.mjs');
+  const room = { name: '216', aliases: ['Зал 216'] };
+  assert.equal(inRoom(room, '216'), true);
+  assert.equal(inRoom(room, 'зал  216'), true);
+  assert.equal(inRoom(room, '216/ф'), true);
+  assert.equal(inRoom(room, '2161'), false);
+  assert.equal(inRoom(null, '216'), false);
+  const events = [
+    { id: 'b', date: '2026-12-21', start: '10:40', place: '216' },
+    { id: 'a', date: '2026-12-21', start: '09:00', place: 'Зал 216' },
+    { id: 'c', date: '2026-12-21', start: '08:00', place: '216', pending: true },
+    { id: 'd', date: '2026-12-22', start: '08:00', place: '216' },
+    { id: 'e', date: '2026-12-21', start: '08:00', place: '115' },
+  ];
+  assert.deepEqual(roomDay(events, room, '2026-12-21').map((event) => event.id), ['a', 'b']);
+});

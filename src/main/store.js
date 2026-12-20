@@ -186,6 +186,7 @@ function normalizeEvent(raw) {
     event.schedule = {
       week: raw.schedule.week,
       key: raw.schedule.key.slice(0, 120),
+      group: String(raw.schedule.group ?? '').slice(0, 40),
       changed: raw.schedule.changed === true,
       practice: raw.schedule.practice === true,
       exam: raw.schedule.exam === true,

@@ -319,11 +319,13 @@ function lessonFields(lesson, participants = []) {
     responsible: lesson.teacher,
     participants,
     discipline: lesson.discipline,
-    schedule: { week: lesson.week, key: lesson.key, changed: lesson.changed === true, practice: lesson.practice === true, exam: lesson.exam === true },
+    schedule: { week: lesson.week, key: lesson.key, group: lesson.participant ?? lesson.group ?? '', changed: lesson.changed === true, practice: lesson.practice === true, exam: lesson.exam === true },
   };
 }
 
 const COMPARED = ['title', 'date', 'start', 'end', 'place', 'responsible', 'participants'];
+// Пометки файла (группа, жёлтая заливка, практика, экзамен) тоже обновляют запись: по ним панель показывает замены, а отчёт — группу.
+const marksDiffer = (event, fields) => ['group', 'changed', 'practice', 'exam'].some((field) => (event.schedule?.[field] ?? '') !== (fields.schedule[field] ?? ''));
 const differs = (event, fields) => COMPARED.some((field) => JSON.stringify(event[field] ?? '') !== JSON.stringify(fields[field] ?? ''));
 const nameKey = (text) => clean(text).toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/\.\s+/g, '.');
 
@@ -344,7 +346,7 @@ function planImport(parsed, events, { marked = new Set(), membersOf = () => [] }
     const current = byKey.get(lesson.key);
     byKey.delete(lesson.key);
     if (!current) create.push(fields);
-    else if (differs(current, fields) || (current.cancelled && current.cancelReason === REPLACED)) {
+    else if (differs(current, fields) || marksDiffer(current, fields) || (current.cancelled && current.cancelReason === REPLACED)) {
       const next = { ...current, ...fields };
       if (current.cancelReason === REPLACED) { next.cancelled = false; next.cancelReason = ''; }
       update.push({ before: current, after: next });

@@ -1819,3 +1819,15 @@ export function dutyRoster({ group, groups, students, events, attendance, from, 
     return { date, name, done };
   });
 }
+
+/** Место события — эта аудитория: по названию, другому написанию или части «216/ф». */
+export function inRoom(room, place) {
+  if (!room || !place) return false;
+  const names = new Set([room.name, ...(room.aliases ?? [])].map(nameKey));
+  return names.has(nameKey(place)) || String(place).split('/').some((part) => names.has(nameKey(part)));
+}
+
+/** Пары и события дня в аудитории по времени начала; неутверждённые не показываются. */
+export function roomDay(events, room, iso) {
+  return events.filter((event) => event.date === iso && !event.pending && inRoom(room, event.place)).sort((a, b) => a.start.localeCompare(b.start));
+}
