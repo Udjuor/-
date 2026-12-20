@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld('calendar', {
   onChanged: (callback) => ipcRenderer.on('events:changed', () => callback()),
   memoTemplate: () => ipcRenderer.invoke('memo:template'),
   uploadTemplate: (file) => ipcRenderer.invoke('memo:template-upload', file),
+  pickSchedule: (file) => ipcRenderer.invoke('schedule:pick', file),
+  applySchedule: () => ipcRenderer.invoke('schedule:apply'),
   downloadTemplate: () => ipcRenderer.invoke('memo:template-download'),
   resetTemplate: () => ipcRenderer.invoke('memo:template-reset'),
   backupStatus: () => ipcRenderer.invoke('backup:status'),

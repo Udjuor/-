@@ -8,6 +8,7 @@ const path = require('node:path');
 const { LANGUAGES, loadConfig, saveConfig, splitPeers } = require('./config');
 const { EventStore } = require('./store');
 const { buildMemo, templateFields } = require('./memo');
+const { applyImport, previewImport } = require('./importer');
 const { buildWord } = require('./word');
 const { SyncNode, generateKey } = require('./sync');
 const { Access, POLICY_ID, fullCode, grantCode, newSecret, parseCode, secretPrint } = require('./access');
@@ -522,6 +523,52 @@ function registerHandlers() {
     return true;
   }));
 
+  // Рабочее расписание из файла учебной части: сначала предпросмотр, потом «Применить».
+  // Между ними файл не перечитывается: применяется ровно то, что было показано.
+  let pendingSchedule = null;
+  const scheduleSummary = ({ parsed, plan, conflicts, warnings, refs }, fileName) => {
+    const short = (lesson) => ({ date: lesson.date, start: lesson.start, end: lesson.end, group: lesson.participant ?? lesson.group, discipline: lesson.discipline, teacher: lesson.teacher, room: lesson.room });
+    const fromEvent = (event) => ({ date: event.date, start: event.start, end: event.end, group: event.schedule?.key?.split('|')[1] ?? '', discipline: event.discipline || event.title, teacher: event.responsible, room: event.place });
+    return {
+      fileName,
+      week: plan.week,
+      weekEnd: plan.weekEnd,
+      groups: parsed.groups.length,
+      lessons: parsed.lessons.length,
+      counts: { create: plan.create.length, update: plan.update.length, cancel: plan.cancel.length, remove: plan.remove.length, unchanged: plan.unchanged },
+      marked: parsed.lessons.filter((lesson) => lesson.changed).map(short),
+      updated: plan.update.slice(0, 200).map(({ before, after }) => ({ before: fromEvent(before), after: fromEvent(after) })),
+      dropped: [...plan.cancel, ...plan.remove].slice(0, 200).map(fromEvent),
+      conflicts: conflicts.map((item) => ({ kind: item.kind, what: item.what, date: item.date, start: item.start, lessons: item.lessons.map(short) })),
+      warnings,
+      refs,
+    };
+  };
+  ipcMain.handle('schedule:pick', (_e, file) => managed(async () => {
+    let source = file;
+    if (!source) {
+      const result = await dialog.showOpenDialog(win, { filters: [{ name: 'Excel', extensions: ['xlsx'] }], properties: ['openFile'] });
+      if (result.canceled) return null;
+      [source] = result.filePaths;
+    }
+    let preview;
+    try {
+      preview = await previewImport(store, await fs.readFile(source));
+    } catch (err) {
+      if (err.code === 'schedule-format') throw err;
+      if (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EBUSY') throw err;
+      throw Object.assign(new Error(err.message), { code: 'schedule-format' });
+    }
+    pendingSchedule = preview;
+    return scheduleSummary(preview, path.basename(source));
+  }));
+  ipcMain.handle('schedule:apply', () => managed(async () => {
+    if (!pendingSchedule) throw Object.assign(new Error('nothing to apply'), { code: 'invalid' });
+    const result = await applyImport(store, pendingSchedule);
+    pendingSchedule = null;
+    sync?.nudge();
+    return result;
+  }));
   ipcMain.handle('memo:create', (_e, memo, fileName) => managed(() => saveMemo(memo, fileName)));
   ipcMain.handle('memo:template', () => ({ custom: existsSync(customTemplate()) }));
   ipcMain.handle('memo:template-upload', (_e, file) => managed(async () => {

@@ -2387,7 +2387,7 @@ const canManage = () => !isClient();
 
 /** Клиент на панели не показывает разделы преподавателя. Запрет проверяется и в основном процессе. */
 function applyEdition() {
-  for (const id of ['open-catalog', 'open-reports', 'notices-open', 'open-journal', 'open-chronicle', 'open-devreport']) $(id).hidden = isClient();
+  for (const id of ['open-catalog', 'open-reports', 'notices-open', 'open-journal', 'open-chronicle', 'open-devreport', 'open-schedule']) $(id).hidden = isClient();
 }
 
 /* Отметки на паре */
@@ -4455,6 +4455,82 @@ async function loadJournal() {
   drawJournal();
 }
 
+/* Загрузка рабочего расписания из файла учебной части */
+
+const conflictName = (kind) => ({ room: t('Аудитория занята'), teacher: t('Преподаватель в двух местах'), 'discipline-room': t('Дисциплина не в своей аудитории') })[kind] ?? kind;
+const lessonLine = (lesson) => [lesson.group, lesson.discipline, lesson.teacher, lesson.room && t('ауд. {0}', [lesson.room])].filter(Boolean).join(' · ');
+const lessonWhen = (lesson) => `${fmt(lesson.date, { weekday: 'short', day: 'numeric', month: 'short' })}, ${lesson.start}–${lesson.end}`;
+
+async function openScheduleImport() {
+  const result = await api.pickSchedule();
+  if (!result.ok) {
+    toast(result.code === 'schedule-format' ? t('Файл не похож на расписание учебной части: {0}', [result.message]) : t('Файл не открылся. Проверьте, что он не открыт в Excel.'));
+    return;
+  }
+  if (!result.value) return;
+  drawScheduleImport(result.value);
+  $('schedule').showModal();
+}
+
+function drawScheduleImport(summary) {
+  const dialog = $('schedule');
+  const { counts, refs } = summary;
+  const failure = h('p', { class: 'error' });
+  const section = (title, items, draw, open = false) => items.length > 0 && h('details', { class: 'importsection', open },
+    h('summary', {}, `${title}: ${items.length}`),
+    h('ul', { class: 'importlist' }, items.map(draw)));
+  const apply = async (button) => {
+    button.disabled = true;
+    const done = await api.applySchedule();
+    button.disabled = false;
+    if (!done.ok) {
+      failure.textContent = t('Расписание не загружено: нет доступа к папке данных.');
+      return;
+    }
+    const value = done.value;
+    dialog.close();
+    toast(t('Расписание загружено: новых {0}, изменено {1}, отменено {2}, удалено {3}', [value.created, value.updated, value.cancelled, value.removed])
+      + (value.kept ? ` ${t('Не тронуты из-за зафиксированных отчётов: {0}', [value.kept])}` : ''));
+    await refresh();
+  };
+  const newRefs = [[t('Группы'), refs.groups], [t('Аудитории'), refs.rooms], [t('Дисциплины'), refs.disciplines], [t('Преподаватели'), refs.teachers]].filter(([, list]) => list.length);
+  dialog.replaceChildren(
+    h('div', { class: 'sheethead' }, h('div', {},
+      h('h2', {}, t('Загрузка расписания')),
+      h('p', { class: 'help' }, t('{0}: неделя {1} – {2}, групп {3}, занятий {4}', [summary.fileName, fmt(summary.week, { day: 'numeric', month: 'long' }), fmt(summary.weekEnd, { day: 'numeric', month: 'long' }), summary.groups, summary.lessons]))),
+    closeButton(dialog)),
+    h('div', { class: 'sheetbody' },
+      h('ul', { class: 'importcounts' },
+        h('li', {}, h('strong', {}, String(counts.create)), t('новых')),
+        h('li', {}, h('strong', {}, String(counts.update)), t('изменится')),
+        h('li', {}, h('strong', {}, String(counts.cancel)), t('отменится (есть отметки)')),
+        h('li', {}, h('strong', {}, String(counts.remove)), t('удалится')),
+        h('li', {}, h('strong', {}, String(counts.unchanged)), t('без изменений'))),
+      summary.conflicts.length > 0
+        ? h('div', { class: 'importconflicts', role: 'alert' },
+          h('h3', {}, t('Конфликты: {0}', [summary.conflicts.length])),
+          h('ul', { class: 'importlist' }, summary.conflicts.map((item) => h('li', {},
+            h('strong', {}, `${conflictName(item.kind)} · ${lessonWhen(item.lessons[0])}`),
+            item.lessons.map((lesson) => h('span', {}, lessonLine(lesson)))))),
+          h('p', { class: 'help' }, t('Расписание можно загрузить и с конфликтами: сообщите о них в учебную часть.')))
+        : h('p', { class: 'help importok' }, t('Конфликтов нет.')),
+      section(t('Изменено учебной частью (жёлтым в файле)'), summary.marked, (lesson) => h('li', {}, h('strong', {}, lessonWhen(lesson)), h('span', {}, lessonLine(lesson))), true),
+      section(t('Изменится в программе'), summary.updated, ({ before, after }) => h('li', {},
+        h('strong', {}, lessonWhen(after)),
+        h('span', { class: 'was' }, lessonLine(before)),
+        h('span', {}, `→ ${lessonLine(after)}`))),
+      section(t('Пропало из расписания'), summary.dropped, (lesson) => h('li', {}, h('strong', {}, lessonWhen(lesson)), h('span', {}, lessonLine(lesson)))),
+      newRefs.length > 0 && h('details', { class: 'importsection' },
+        h('summary', {}, t('Добавится в справочники: {0}', [newRefs.reduce((sum, [, list]) => sum + list.length, 0)])),
+        newRefs.map(([title, list]) => h('p', {}, h('strong', {}, `${title}: `), list.join(', ')))),
+      summary.warnings.length > 0 && h('ul', { class: 'importwarnings' }, summary.warnings.map((text) => h('li', {}, text))),
+      failure),
+    h('div', { class: 'sheetfoot' },
+      h('button', { class: 'plain', type: 'button', onclick: () => dialog.close() }, t('Отмена')),
+      h('button', { class: 'primary', type: 'button', id: 'schedule-apply', onclick: (e) => apply(e.currentTarget) }, t('Применить'))),
+  );
+}
+
 async function openJournal() {
   const dialog = $('journal');
   journalView.query = '';
@@ -6266,7 +6342,7 @@ function tick() {
 /** Панель общая: после паузы возвращается к текущей неделе. */
 function resetIdle() {
   state.lastActivity = Date.now();
-  if (['form', 'preferences', 'catalog', 'roll', 'reports', 'paper', 'memo', 'welcome', 'gear', 'notices', 'deadlines', 'journal', 'netcheck', 'handin', 'rolestats', 'proposals', 'groupweek', 'chronicle', 'grade', 'studentfile'].some((id) => $(id)?.open)) return;
+  if (['form', 'preferences', 'catalog', 'roll', 'reports', 'paper', 'memo', 'welcome', 'gear', 'notices', 'deadlines', 'journal', 'netcheck', 'handin', 'rolestats', 'proposals', 'groupweek', 'chronicle', 'grade', 'studentfile', 'schedule'].some((id) => $(id)?.open)) return;
   if ($('details').open) $('details').close();
   state.view = 'week';
   state.date = now().iso;
@@ -6300,6 +6376,7 @@ function wire() {
   $('open-proposals').addEventListener('click', () => openProposals());
   $('open-deadlines').addEventListener('click', openDeadlines);
   $('open-journal').addEventListener('click', openJournal);
+  $('open-schedule').addEventListener('click', openScheduleImport);
   $('open-devreport').addEventListener('click', openDevReport);
   $('open-signals').addEventListener('click', openSignals);
   $('notices-open').addEventListener('click', openNotices);

@@ -1135,3 +1135,19 @@ body:not([data-skin="newyear"]) .garlanditem { animation: garland-sway 4s ease-i
 .devproblems li[data-level="Критично"] { border-left-color: #da3633; }
 .devproblems li[data-level="Важно"] { border-left-color: #d29922; }
 .devtext pre { max-height: 50vh; overflow: auto; padding: .8rem; border-radius: .4rem; background: var(--canvas); white-space: pre-wrap; font-size: .85rem; }
+
+/* Загрузка расписания */
+.importcounts { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.importcounts li { display: grid; min-width: 7rem; padding: .5rem .8rem; border: 1px solid var(--border); border-radius: 6px; color: var(--fg-muted); }
+.importcounts strong { color: var(--fg); font-size: 1.4rem; font-weight: 600; }
+.importconflicts { margin: 0 0 1rem; padding: .6rem .9rem; border: 1px solid #d29922; border-left-width: .3rem; border-radius: 6px; }
+.importconflicts h3 { margin: 0 0 .4rem; font-size: 1.05rem; font-weight: 600; }
+.importok { color: var(--fg-muted); }
+.importsection { margin: .6rem 0; }
+.importsection summary { cursor: pointer; font-weight: 600; padding: .3rem 0; }
+.importlist { display: grid; gap: .45rem; margin: .3rem 0; padding: 0; list-style: none; }
+.importlist li { display: grid; gap: .1rem; }
+.importlist strong { font-weight: 600; }
+.importlist span { color: var(--fg-muted); overflow-wrap: anywhere; }
+.importlist .was { text-decoration: line-through; }
+.importwarnings { margin: .8rem 0 0; padding-left: 1.2rem; color: var(--fg-muted); }

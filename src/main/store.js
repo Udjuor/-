@@ -181,6 +181,19 @@ function normalizeEvent(raw) {
   // ПЦК события: пусто — по ответственному преподавателю, 'all' — общее для колледжа.
   event.unit = raw.unit === 'all' || ID_RE.test(raw.unit ?? '') ? raw.unit : '';
   if (!event.unit) delete event.unit;
+  // Занятие из файла расписания учебной части: неделя и ключ, по которым повторная загрузка его узнаёт.
+  if (event.type === 'lesson' && DATE_RE.test(raw.schedule?.week ?? '') && typeof raw.schedule?.key === 'string' && raw.schedule.key) {
+    event.schedule = {
+      week: raw.schedule.week,
+      key: raw.schedule.key.slice(0, 120),
+      changed: raw.schedule.changed === true,
+      practice: raw.schedule.practice === true,
+      exam: raw.schedule.exam === true,
+    };
+  } else delete event.schedule;
+  // Дисциплина занятия: по ней считаются часы в отчёте преподавателя.
+  event.discipline = event.type === 'lesson' ? String(raw.discipline ?? '').trim().slice(0, 200) : '';
+  if (!event.discipline) delete event.discipline;
   // Когда событие появилось.
   event.createdAt = /^\d{4}-\d{2}-\d{2}T/.test(raw.createdAt ?? '') ? String(raw.createdAt) : '';
   const valid =
@@ -221,7 +234,7 @@ const LOOK_OPTIONS = {
 const STUDIO_ITEMS = ['level2', 'level3', 'level4', 'softbox', 'camera', 'pc', 'mirror', 'sound', 'spot', 'slider', 'lounge', 'neon', 'plant', 'carpet', 'pouf', 'rails', 'robot', 'arri', 'bar', 'telescope'];
 const cleanNick = (value) => String(value ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 const cleanLook = (raw) => Object.fromEntries(Object.entries(LOOK_OPTIONS).filter(([field, options]) => options.includes(raw?.[field])).map(([field]) => [field, raw[field]]));
-const REF_KINDS = new Set(['group', 'student', 'equipment', 'teacher', 'role', 'notice', 'achievement', 'bonus', 'pastwork', 'flagname', 'unit', 'access']);
+const REF_KINDS = new Set(['group', 'student', 'equipment', 'teacher', 'role', 'notice', 'achievement', 'bonus', 'pastwork', 'flagname', 'unit', 'access', 'room', 'discipline']);
 const PAST_WORK_TYPES = ['task', 'practice', 'event'];
 const NOTICE_COLORS = new Set(['blue', 'green', 'yellow', 'red']);
 const MOMENT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -439,6 +452,23 @@ function normalizeRef(raw) {
     ref.category = String(raw.category ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
     if (!ref.category) delete ref.category;
   }
+  if (raw.kind === 'room') {
+    // Аудитория: другие написания в расписании («Зал 216», «216 ауд.») и место вне колледжа (ЯМК, стадион).
+    ref.name = ref.name.slice(0, 40);
+    ref.aliases = cleanList(raw.aliases).map((name) => name.slice(0, 40)).slice(0, 10);
+    if (!ref.aliases.length) delete ref.aliases;
+    if (raw.outside === true) ref.outside = true;
+    else delete ref.outside;
+  } else {
+    delete ref.aliases;
+    delete ref.outside;
+  }
+  if (raw.kind === 'discipline') {
+    // Дисциплина: в каких аудиториях она может проходить. Пусто — в любой.
+    ref.name = ref.name.slice(0, 200);
+    ref.rooms = cleanList(raw.rooms).map((name) => name.slice(0, 40)).slice(0, 20);
+    if (!ref.rooms.length) delete ref.rooms;
+  } else delete ref.rooms;
   const valid = ID_RE.test(ref.id) && ref.name && (raw.kind !== 'student' || ID_RE.test(ref.groupId));
   return valid ? ref : null;
 }
@@ -540,7 +570,7 @@ const CHANGE_DAYS = 180;
 
 /** Поля события, изменения которых попадают в журнал. Служебные метки не нужны. */
 const JOURNAL_FIELDS = ['title', 'type', 'date', 'start', 'end', 'allDay', 'offsite', 'cancelled', 'cancelReason', 'place', 'responsible', 'participants', 'equipment', 'equipmentQty', 'ownCameras', 'prepMinutes', 'notes', 'deadline', 'deadlineDone', 'devices', 'roles', 'handIn', 'decisions', 'workKind', 'team', 'works'];
-const CHANGE_ACTIONS = new Set(['create', 'edit', 'delete', 'create-series', 'delete-range', 'restore', 'approve', 'decline']);
+const CHANGE_ACTIONS = new Set(['create', 'edit', 'delete', 'create-series', 'delete-range', 'restore', 'approve', 'decline', 'schedule-import']);
 
 const plain = (value) => (value === undefined ? null : JSON.parse(JSON.stringify(value)));
 

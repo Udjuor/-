@@ -852,6 +852,7 @@ export const JOURNAL_ACTIONS = {
   restore: 'Восстановлено из копии',
   approve: 'Согласовано',
   decline: 'Отклонено',
+  'schedule-import': 'Загружено расписание',
 };
 
 /* Ранний сигнал для кураторов */
