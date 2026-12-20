@@ -656,9 +656,54 @@ async function loadDirectory() {
   if (dialog.open && !typing) drawCatalog();
 }
 
+// Студенты в академе и отчисленные не учатся: их нет в перекличке, выборе участников, грейде и сигналах.
+// В справочнике и личном деле они видны через allStudents().
 const refsOf = (kind) => state.directory
-  .filter((ref) => ref.kind === kind)
+  .filter((ref) => ref.kind === kind && !(kind === 'student' && ref.status))
   .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+const allStudents = () => state.directory.filter((ref) => ref.kind === 'student').sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+const statusText = (student) => (student.status === 'leave' ? t('академ с {0}', [shortDay(student.statusFrom)]) : student.status === 'expelled' ? t('отчислен с {0}', [shortDay(student.statusFrom)]) : '');
+
+/** Форма перевода, академа, возврата или отчисления студента с даты. */
+function studentChangeRow(student) {
+  const away = Boolean(student.status);
+  const kinds = away ? [['return', t('Вернуть в группу')], ['expel', t('Отчислить')]].filter(([id]) => !(id === 'expel' && student.status === 'expelled'))
+    : [['move', t('Перевести в группу')], ['leave', t('Академ')], ['expel', t('Отчислить')]];
+  let kind = kinds[0][0];
+  const groups = refsOf('group');
+  const group = h('select', { id: 'c-move-group', 'aria-label': t('Группа') }, groups.filter((g) => away || g.id !== student.groupId).map((g) => h('option', { value: g.id }, g.name)));
+  const date = h('input', { id: 'c-move-date', type: 'date', value: now().iso, 'aria-label': t('С какого дня') });
+  const hint = h('p', { class: 'help' });
+  const kindRow = h('div', { class: 'targets', role: 'group', 'aria-label': t('Что сделать') });
+  const draw = () => {
+    kindRow.replaceChildren(...kinds.map(([id, label]) => h('button', { type: 'button', 'aria-pressed': String(kind === id), 'data-change': id, onclick: () => { kind = id; draw(); } }, label)));
+    group.hidden = !['move', 'return'].includes(kind);
+    hint.textContent = {
+      move: t('С этого дня студент уходит из пар старой группы и попадает в пары новой, загруженные из расписания. Прошлые отметки и баллы остаются.'),
+      leave: t('С этого дня студента нет в парах, перекличке, грейде и на панелях. История сохраняется, вернуть можно в любую группу.'),
+      return: t('Студент снова учится и попадает в будущие пары выбранной группы.'),
+      expel: t('Студент уходит из всех будущих событий. Запись и история остаются в справочнике.'),
+    }[kind];
+  };
+  draw();
+  return h('li', { class: 'refrow editing studentchange' },
+    h('div', { class: 'refname' }, h('p', {}, student.name), statusText(student) && h('span', {}, statusText(student))),
+    kindRow, group, date,
+    h('button', { type: 'button', class: 'primary', id: 'c-move-apply', onclick: async () => {
+      if (!date.value) return;
+      const result = await api.changeStudent(student.id, { kind, date: date.value, groupId: group.value });
+      catalog.changing = null;
+      if (result.ok) {
+        catalog.message = result.value.skipped
+          ? t('Готово. Пар изменено: {0}; не изменено {1}: по ним отчёт уже зафиксирован или их изменили на другом устройстве.', [result.value.events, result.value.skipped])
+          : t('Готово. Пар изменено: {0}.', [result.value.events]);
+        await refresh();
+      }
+      await commitCatalog(result.ok ? { ok: true } : result);
+    } }, t('Применить')),
+    h('button', { type: 'button', class: 'plain', onclick: () => { catalog.changing = null; drawCatalog(); } }, t('Отмена')),
+    hint);
+}
 
 /** Сколько повторов можно отправить с панели за раз (столько же проверяет программа). */
 const PANEL_SERIES_MAX = 30;
@@ -2089,7 +2134,7 @@ function openStockPicker({ event, values, qty, holders, done }) {
 
 /* Справочники */
 
-const catalog = { tab: 'groups', groupId: null, editing: null, confirming: null, message: '' };
+const catalog = { tab: 'groups', groupId: null, editing: null, confirming: null, changing: null, message: '' };
 
 const CATALOG_TABS = [
   ['groups', t('Группы и студенты')],
@@ -2284,6 +2329,7 @@ function groupsPane() {
   if (!groups.some((g) => g.id === catalog.groupId)) catalog.groupId = groups[0]?.id ?? null;
   const current = groups.find((g) => g.id === catalog.groupId);
   const members = students.filter((s) => s.groupId === catalog.groupId);
+  const away = allStudents().filter((s) => s.status && s.groupId === catalog.groupId);
   const count = (group) => groupMembers(group, groups, students).length;
   const subgroups = groups.filter((group) => current && parentGroup(group, groups)?.id === current.id);
 
@@ -2293,7 +2339,7 @@ function groupsPane() {
       addForm('c-add-group', t('Название группы'), (text) => addRefs(text, 'group', groups)),
       refList(groups.map((group) => refRow(group, {
         confirmText: t('Удалить группу и студентов: {0}?', [count(group)]),
-        removals: () => [group, ...students.filter((s) => s.groupId === group.id)],
+        removals: () => [group, ...allStudents().filter((s) => s.groupId === group.id)],
         open: () => { catalog.groupId = group.id; catalog.message = ''; drawCatalog(); },
         active: group.id === catalog.groupId,
         detail: tp('students', count(group)),
@@ -2306,8 +2352,12 @@ function groupsPane() {
           addForm('c-add-student', t('Фамилия и имя, можно с датой рождения, или столбцы из таблицы'),
             (text) => addRefs(text, 'student', members, { groupId: current.id })),
           h('p', { class: 'help' }, t('Дату рождения можно вставить вторым столбцом из Excel: тем, кто уже в списке, она допишется. В день рождения бегущая строка поздравит, возраст нигде не показывается.')),
-          refList(members.map((student) => refRow(student, {
+          refList(members.map((student) => (catalog.changing === student.id ? studentChangeRow(student) : refRow(student, {
             extra: [h('button', {
+              type: 'button',
+              class: 'plain movestudent',
+              onclick: () => { catalog.changing = student.id; catalog.editing = null; catalog.confirming = null; drawCatalog(); },
+            }, t('Перевод')), h('button', {
               type: 'button',
               class: 'plain fileopen',
               onclick: () => openStudentFile(student.id),
@@ -2324,7 +2374,13 @@ function groupsPane() {
                 await commitCatalog(await api.saveRefs([{ ref: { ...student, ownCamera: !student.ownCamera }, base: student.updatedAt }]));
               },
             }, t('Своя камера'))],
-          })), t('В группе пока нет студентов.')),
+          }))), t('В группе пока нет студентов.')),
+          away.length > 0 && h('h4', { class: 'awayhead' }, t('Академ и отчисленные: {0}', [away.length])),
+          away.length > 0 && refList(away.map((student) => (catalog.changing === student.id ? studentChangeRow(student) : refRow(student, {
+            detail: statusText(student),
+            extra: [h('button', { type: 'button', class: 'plain movestudent', onclick: () => { catalog.changing = student.id; catalog.editing = null; catalog.confirming = null; drawCatalog(); } }, student.status === 'leave' ? t('Вернуть или отчислить') : t('Вернуть')),
+              h('button', { type: 'button', class: 'plain fileopen', onclick: () => openStudentFile(student.id) }, t('Личное дело'))],
+          }))), ''),
         ]
         : h('p', { class: 'help' }, t('Сначала добавьте группу.'))));
 }
@@ -6683,7 +6739,7 @@ function studentFileSheet() {
   const long = (iso) => fmt(iso, { day: 'numeric', month: 'long', year: 'numeric' });
   const a = data.attendance;
   const weekdays = Array.from({ length: 6 }, (_, i) => fmt(addDays('2026-11-02', i), { weekday: 'short' }));
-  const taskState = { done: t('сдано'), late: t('сдано после срока'), open: t('в работе'), rework: t('на доработке'), 'rework-late': t('на доработке, срок прошёл'), missed: t('не сдано, срок прошёл') };
+  const taskState = { done: t('сдано'), late: t('сдано после срока'), sent: t('отчитался, ждёт проверки'), open: t('в работе'), rework: t('на доработке'), 'rework-late': t('на доработке, срок прошёл'), missed: t('не сдано, срок прошёл') };
   const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map((name) => h('th', {}, name)))), h('tbody', {}, rows));
   const fact = (label, value) => [h('dt', {}, label), h('dd', {}, value)];
   return h('article', { class: 'paper filepaper' },
@@ -6693,9 +6749,16 @@ function studentFileSheet() {
       h('p', {}, t('За период с {0} по {1}', [long(data.from), long(data.to)]))),
     h('dl', {},
       fact(t('Группа'), groupOfStudent(student) || '—'),
+      student.status ? fact(t('Статус'), statusText(student)) : [],
       student.birthday ? fact(t('Дата рождения'), long(student.birthday)) : [],
       data.grade ? fact(t('Грейд'), t('{0}, баллов: {1}', [gradeName(data.grade.level), data.grade.points])) : []),
 
+    student.moves?.length > 0 && [h('h3', {}, t('Переводы')),
+      table([t('Дата'), t('Что'), t('Из группы'), t('В группу')], student.moves.map((move) => h('tr', {},
+        h('td', {}, shortDay(move.date)),
+        h('td', {}, { move: t('перевод'), leave: t('академ'), return: t('возврат'), expel: t('отчисление') }[move.kind]),
+        h('td', {}, state.directory.find((ref) => ref.id === move.from)?.name ?? '—'),
+        h('td', {}, state.directory.find((ref) => ref.id === move.to)?.name ?? '—'))))],
     h('h3', {}, t('Посещаемость')),
     a.total
       ? [h('p', { class: 'filebig' },

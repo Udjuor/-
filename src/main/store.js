@@ -320,6 +320,20 @@ function normalizeRef(raw) {
     ref.signalSince = STAMP_RE.test(raw.signalSince ?? '') ? raw.signalSince : '';
     // Флажки преподавателя: жёлтый, красный, синий, зелёный, без повторов и в постоянном порядке.
     ref.flags = FLAG_COLORS.filter((color) => Array.isArray(raw.flags) && raw.flags.includes(color));
+    // Академ или отчисление с даты: студент остаётся в справочнике с историей, но не учится.
+    if (['leave', 'expelled'].includes(raw.status) && DATE_RE.test(raw.statusFrom ?? '')) {
+      ref.status = raw.status;
+      ref.statusFrom = raw.statusFrom;
+    } else {
+      delete ref.status;
+      delete ref.statusFrom;
+    }
+    // История переводов: дата, что сделали, из какой группы и в какую.
+    ref.moves = (Array.isArray(raw.moves) ? raw.moves : [])
+      .filter((move) => DATE_RE.test(move?.date ?? '') && ['move', 'leave', 'return', 'expel'].includes(move?.kind))
+      .map((move) => ({ date: move.date, kind: move.kind, from: String(move.from ?? '').slice(0, 40), to: String(move.to ?? '').slice(0, 40) }))
+      .slice(-40);
+    if (!ref.moves.length) delete ref.moves;
     // Персонаж в студии группы: внешность выбирает сам студент на панели. Роль не хранится —
     // её дают роли в практиках, мероприятиях и заданиях (старая выбранная роль стирается).
     const look = cleanLook(raw.look);

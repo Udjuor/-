@@ -16,7 +16,8 @@ function shortName(name) {
 /** Студенты группы или подгруппы. Подгруппы нет в справочнике — вся группа, и об этом предупреждение. */
 function rosterFrom(directory) {
   const groups = directory.filter((ref) => ref.kind === 'group');
-  const students = directory.filter((ref) => ref.kind === 'student');
+  // В академе и отчисленные в пары не ставятся.
+  const students = directory.filter((ref) => ref.kind === 'student' && !ref.status);
   const byName = new Map(groups.map((group) => [key(group.name), group]));
   const parentOf = (group) => byName.get(key(group.name).replace(/-\d+$/, '')) ?? null;
   const members = (group) => {

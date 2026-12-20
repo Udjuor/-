@@ -10,6 +10,7 @@ const { EventStore } = require('./store');
 const { buildMemo, templateFields } = require('./memo');
 const { applyImport, previewImport } = require('./importer');
 const { buildWord } = require('./word');
+const { planStudentChange } = require('./roster');
 const { SyncNode, generateKey } = require('./sync');
 const { Access, POLICY_ID, fullCode, grantCode, newSecret, parseCode, secretPrint } = require('./access');
 const { firewallState, repairFirewall } = require('./netcheck');
@@ -450,6 +451,32 @@ function registerHandlers() {
     }
     sync?.nudge();
     return true;
+  }));
+  // Академ, перевод и отчисление с даты: запись студента и его будущие пары меняются вместе.
+  ipcMain.handle('student:change', (_e, studentId, change) => managed(async () => {
+    const directory = await store.directory();
+    const student = directory.find((ref) => ref.kind === 'student' && ref.id === studentId);
+    if (!student) throw Object.assign(new Error('no student'), { code: 'not-found' });
+    const d = new Date(clockNow());
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const nowTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const { ref, changes } = planStudentChange({
+      student, kind: change?.kind, date: change?.date, groupId: change?.groupId,
+      groups: directory.filter((item) => item.kind === 'group'), events: await store.list(), today, nowTime,
+    });
+    const saved = await store.saveRef(ref, student.updatedAt);
+    // Пару с зафиксированным отчётом или изменённую на другом устройстве пропускаем: о ней скажем.
+    let skipped = 0;
+    for (const { before, after } of changes) {
+      try {
+        await store.save(after, before.updatedAt, { journal: false });
+      } catch (err) {
+        if (!['locked', 'conflict', 'not-found'].includes(err.code)) throw err;
+        skipped += 1;
+      }
+    }
+    sync?.nudge();
+    return { ref: saved, events: changes.length - skipped, skipped };
   }));
   // Студент отчитывается о работе сам, в том числе на панели: работа ждёт проверки, баллы — когда преподаватель примет.
   // Командную работу отчёт одного отмечает всей команде. Принятую работу отчёт не трогает.
