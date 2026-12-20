@@ -201,9 +201,11 @@ const HAND_IN = new Set(['done', 'rework']);
 const FLAG_COLORS = ['yellow', 'red', 'blue', 'green'];
 /** Номер записи политики доступа, как POLICY_ID в access.js. */
 const ACCESS_POLICY_ID = '5c1a7e00-0000-4000-8000-0000000000ac';
-/** Окрасы питомца, как PET_COATS в pet.mjs. */
+// Студия и питомцы убраны в 1.80. Их поля в записях групп и студентов по-прежнему читаются,
+// чтобы устройства прежних версий в той же сети не теряли свои данные при обмене.
+/** Окрасы питомца прежних версий. */
 const PET_COATS_IDS = ['snow', 'cocoa', 'gold', 'sky', 'mint', 'night'];
-// Студия группы: варианты внешности персонажа, роли и оборудование — как в src/renderer/studio.mjs.
+// Студия группы прежних версий: варианты внешности персонажа, роли и оборудование.
 const LOOK_OPTIONS = {
   body: ['m', 'f'],
   skin: ['#fbe3cf', '#f5d3b3', '#f0c8a0', '#e8b98f', '#e0b088', '#d9a27a', '#c8956d', '#b9805a', '#a06a48', '#8a5a3c', '#6e4630'],
@@ -223,11 +225,10 @@ const REF_KINDS = new Set(['group', 'student', 'equipment', 'teacher', 'role', '
 const PAST_WORK_TYPES = ['task', 'practice', 'event'];
 const NOTICE_COLORS = new Set(['blue', 'green', 'yellow', 'red']);
 const MOMENT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-// Виды питомцев. Список совпадает с PET_KINDS в src/renderer/pet.mjs.
+// Виды питомцев прежних версий.
 const PET_KINDS = ['mammoth', 'foal', 'hare', 'lynx', 'owl'];
 // Вид выбран на текущего питомца: студенты его больше не меняют до смерти питомца.
 // Ключ — дата заведения питомца (petSince). Новый питомец меняет ключ, и выбор снова открыт.
-// Правило то же, что petKindLocked в pet.mjs.
 const petKindLockKey = (group) => group.petSince || 'pet';
 const petKindLocked = (group) => Boolean(group.petKindFor) && group.petKindFor === petKindLockKey(group);
 

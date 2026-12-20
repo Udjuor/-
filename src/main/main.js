@@ -6,7 +6,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { LANGUAGES, loadConfig, saveConfig, splitPeers } = require('./config');
-const { EventStore, PET_COATS_IDS, PET_KINDS, STUDIO_ITEMS, cleanLook, cleanNick, petKindLockKey, petKindLocked } = require('./store');
+const { EventStore } = require('./store');
 const { buildMemo, templateFields } = require('./memo');
 const { buildWord } = require('./word');
 const { SyncNode, generateKey } = require('./sync');
@@ -433,66 +433,6 @@ function registerHandlers() {
     // Ручные баллы и прошлые работы подписываются компьютером преподавателя: видно, кто поставил.
     const signed = (ref) => ['bonus', 'pastwork'].includes(ref?.kind);
     for (const { ref, base } of refs) saved.push(await store.saveRef(signed(ref) && !base ? { ...ref, by: config.deviceName } : ref, base));
-    sync?.nudge();
-    return saved;
-  }));
-  // Имя питомца группы могут менять и студенты на панелях: это единственная правка справочника с панели.
-  // Студия группы. Персонажа студент собирает сам на панели: внешность и ник, больше ничего в записи студента.
-  ipcMain.handle('studio:character', (_e, studentId, look, nick) => respond(async () => {
-    const directory = await store.directory();
-    const student = directory.find((ref) => ref.kind === 'student' && ref.id === studentId);
-    if (!student) throw Object.assign(new Error('no student'), { code: 'not-found' });
-    // Роль не выбирают: её дают роли в практиках, мероприятиях и заданиях.
-    const { studioRole: _old, ...rest } = student;
-    const saved = await store.saveRef({ ...rest, look: cleanLook(look), nick: cleanNick(nick) }, student.updatedAt);
-    sync?.nudge();
-    return saved;
-  }));
-  // Покупка на гонорар: расширения строго по порядку, без повторов. Хватает ли гонорара, считает окно
-  // студии (по баллам грейда группы); здесь — только то, что можно проверить по самой записи группы.
-  ipcMain.handle('studio:buy', (_e, groupId, itemId) => respond(async () => {
-    const directory = await store.directory();
-    const group = directory.find((ref) => ref.kind === 'group' && ref.id === groupId);
-    if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });
-    const bought = group.studioBought ?? [];
-    if (!STUDIO_ITEMS.includes(itemId) || bought.includes(itemId)) throw Object.assign(new Error('bad item'), { code: 'invalid' });
-    const levels = ['level2', 'level3', 'level4'];
-    const index = levels.indexOf(itemId);
-    if (index > 0 && !bought.includes(levels[index - 1])) throw Object.assign(new Error('order'), { code: 'invalid' });
-    const saved = await store.saveRef({ ...group, studioBought: [...bought, itemId] }, group.updatedAt);
-    sync?.nudge();
-    return saved;
-  }));
-
-  ipcMain.handle('pet:name', (_e, groupId, name) => respond(async () => {
-    const group = (await store.directory()).find((ref) => ref.kind === 'group' && ref.id === groupId);
-    if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });
-    const saved = await store.saveRef({ ...group, petName: String(name ?? '') }, group.updatedAt);
-    sync?.nudge();
-    return saved;
-  }));
-  // Вид питомца: студент на панели выбирает один раз, до смерти питомца. Преподаватель меняет вид через справочник.
-  ipcMain.handle('pet:kind', (_e, groupId, kind) => respond(async () => {
-    const group = (await store.directory()).find((ref) => ref.kind === 'group' && ref.id === groupId);
-    if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });
-    if (!PET_KINDS.includes(kind)) throw Object.assign(new Error('bad kind'), { code: 'invalid' });
-    if (edition === 'client' && petKindLocked(group)) throw Object.assign(new Error('locked'), { code: 'locked' });
-    const saved = await store.saveRef({ ...group, petKind: kind, petKindFor: petKindLockKey(group) }, group.updatedAt);
-    sync?.nudge();
-    return saved;
-  }));
-  // Наряд и окрас питомца студенты меняют на панели сами: что надеть из полученных призов и цвет шерсти.
-  // Какие призы получены, считает экран по отметкам; здесь проверяется только, что это призы и окрасы.
-  ipcMain.handle('pet:dress', (_e, groupId, changes) => respond(async () => {
-    const group = (await store.directory()).find((ref) => ref.kind === 'group' && ref.id === groupId);
-    if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });
-    const next = { ...group };
-    if (changes && typeof changes.look === 'object' && changes.look) next.petLook = changes.look;
-    if (changes && 'coat' in changes) {
-      if (changes.coat && !PET_COATS_IDS.includes(changes.coat)) throw Object.assign(new Error('bad coat'), { code: 'invalid' });
-      next.petCoat = changes.coat;
-    }
-    const saved = await store.saveRef(next, group.updatedAt);
     sync?.nudge();
     return saved;
   }));
