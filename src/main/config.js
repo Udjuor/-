@@ -35,11 +35,15 @@ function saveConfig(homeDir, config) {
     `showAll=${config.showAll ? 1 : 0}`,
     `theme=${config.theme}`,
     `uiSize=${config.uiSize}`,
+    `lightMode=${config.lightMode}`,
+    `tier=${config.tier}`,
     `lang=${config.lang}`,
     `setupDone=${config.setupDone ? 1 : 0}`,
     `memoFrom=${config.memoFrom}`,
     `memoSigner=${config.memoSigner}`,
     `reportTo=${config.reportTo}`,
+    `teacherName=${config.teacherName}`,
+    `scheduleGroups=${(config.scheduleGroups ?? []).join(',')}`,
     `backupDir=${config.backupDir}`,
     `summaryAuto=${config.summaryAuto ? 1 : 0}`,
     `summaryDir=${config.summaryDir}`,
@@ -76,6 +80,11 @@ function loadConfig(homeDir) {
     showAll: values.showAll === '1',
     theme: ['dark', 'light', 'system'].includes(values.theme) ? values.theme : 'dark',
     uiSize: ['small', 'medium', 'large'].includes(values.uiSize) ? values.uiSize : 'medium',
+    // Лёгкий режим для слабых компьютеров: без анимаций и праздничного оформления.
+    lightMode: ['auto', 'on', 'off'].includes(values.lightMode) ? values.lightMode : 'auto',
+    // Уровень компьютера преподавателей: главный хранит всё, преподавательский — текущий семестр.
+    // Панель (клиентская редакция) всегда хранит только ближние недели.
+    tier: values.tier === 'teacher' ? 'teacher' : 'main',
     // Уже работающие устройства остаются на русском, новые определяют язык по Windows.
     // Мастер первого запуска: не для работающих устройств и не для установки с готовым ключом.
     setupDone: values.setupDone === undefined ? Boolean(values.deviceId || values.syncKey) : values.setupDone === '1',
@@ -86,6 +95,10 @@ function loadConfig(homeDir) {
     memoSigner: values.memoSigner || 'Семенов И. А.',
     // Кому докладная о нарушениях студента.
     reportTo: values.reportTo || 'Заместителю директора по учебной части Габышеву Р. А.',
+    // Чей это компьютер: по этому ФИО кнопка «Мой отчёт» собирает отчёт преподавателя.
+    teacherName: values.teacherName || '',
+    // Группы своего ПЦК для загрузки расписания. Пусто — все группы файла.
+    scheduleGroups: String(values.scheduleGroups ?? '').split(',').map((code) => code.trim()).filter(Boolean),
     backupDir: values.backupDir || path.join(homeDir, 'backups'),
     // Сводка для учебной части: сама сохраняется по понедельникам за прошлую неделю.
     summaryAuto: values.summaryAuto === '1',

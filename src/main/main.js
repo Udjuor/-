@@ -6,9 +6,11 @@ const { existsSync, readFileSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { LANGUAGES, loadConfig, saveConfig, splitPeers } = require('./config');
-const { EventStore, PET_COATS_IDS, PET_KINDS, STUDIO_ITEMS, cleanLook, cleanNick, petKindLockKey, petKindLocked } = require('./store');
+const { EventStore } = require('./store');
 const { buildMemo, templateFields } = require('./memo');
+const { applyImport, previewImport } = require('./importer');
 const { buildWord } = require('./word');
+const { planStudentChange } = require('./roster');
 const { SyncNode, generateKey } = require('./sync');
 const { Access, POLICY_ID, fullCode, grantCode, newSecret, parseCode, secretPrint } = require('./access');
 const { firewallState, repairFirewall } = require('./netcheck');
@@ -134,6 +136,11 @@ process.on('uncaughtExceptionMonitor', (err) => { logError('main', err); });
 process.on('unhandledRejection', (err) => { logError('main-promise', err); });
 
 
+/** Уровень этого устройства в иерархии ПЦК (tier.js). */
+function deviceTier() {
+  return edition === 'client' ? 'panel' : config.tier;
+}
+
 async function restartSync() {
   const previous = sync;
   sync = null;
@@ -150,6 +157,7 @@ async function restartSync() {
     version: app.getVersion(),
     edition,
     access: new Access(config.access),
+    tier: deviceTier,
   });
   try {
     await node.start();
@@ -436,63 +444,77 @@ function registerHandlers() {
     sync?.nudge();
     return saved;
   }));
-  // Имя питомца группы могут менять и студенты на панелях: это единственная правка справочника с панели.
-  // Студия группы. Персонажа студент собирает сам на панели: внешность и ник, больше ничего в записи студента.
-  ipcMain.handle('studio:character', (_e, studentId, look, nick) => respond(async () => {
+  // Где стоит устройство: панель выбирает свою аудиторию сама (в мастере), компьютер преподавателя — для любой панели.
+  // Устройство убирается из прежней аудитории, чтобы не числиться в двух сразу. Пустой roomId — отвязать.
+  ipcMain.handle('room:bind', (_e, roomId, deviceId) => respond(async () => {
+    const target = deviceId && edition !== 'client' ? String(deviceId) : config.deviceId;
+    const rooms = (await store.directory()).filter((ref) => ref.kind === 'room');
+    if (roomId && !rooms.some((room) => room.id === roomId)) throw Object.assign(new Error('no room'), { code: 'not-found' });
+    for (const room of rooms) {
+      const has = (room.panels ?? []).includes(target);
+      if (room.id === roomId && !has) await store.saveRef({ ...room, panels: [...(room.panels ?? []), target] }, room.updatedAt);
+      if (room.id !== roomId && has) await store.saveRef({ ...room, panels: room.panels.filter((id) => id !== target) }, room.updatedAt);
+    }
+    sync?.nudge();
+    return true;
+  }));
+  // Академ, перевод и отчисление с даты: запись студента и его будущие пары меняются вместе.
+  ipcMain.handle('student:change', (_e, studentId, change) => managed(async () => {
     const directory = await store.directory();
     const student = directory.find((ref) => ref.kind === 'student' && ref.id === studentId);
     if (!student) throw Object.assign(new Error('no student'), { code: 'not-found' });
-    // Роль не выбирают: её дают роли в практиках, мероприятиях и заданиях.
-    const { studioRole: _old, ...rest } = student;
-    const saved = await store.saveRef({ ...rest, look: cleanLook(look), nick: cleanNick(nick) }, student.updatedAt);
-    sync?.nudge();
-    return saved;
-  }));
-  // Покупка на гонорар: расширения строго по порядку, без повторов. Хватает ли гонорара, считает окно
-  // студии (по баллам грейда группы); здесь — только то, что можно проверить по самой записи группы.
-  ipcMain.handle('studio:buy', (_e, groupId, itemId) => respond(async () => {
-    const directory = await store.directory();
-    const group = directory.find((ref) => ref.kind === 'group' && ref.id === groupId);
-    if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });
-    const bought = group.studioBought ?? [];
-    if (!STUDIO_ITEMS.includes(itemId) || bought.includes(itemId)) throw Object.assign(new Error('bad item'), { code: 'invalid' });
-    const levels = ['level2', 'level3', 'level4'];
-    const index = levels.indexOf(itemId);
-    if (index > 0 && !bought.includes(levels[index - 1])) throw Object.assign(new Error('order'), { code: 'invalid' });
-    const saved = await store.saveRef({ ...group, studioBought: [...bought, itemId] }, group.updatedAt);
-    sync?.nudge();
-    return saved;
-  }));
-
-  ipcMain.handle('pet:name', (_e, groupId, name) => respond(async () => {
-    const group = (await store.directory()).find((ref) => ref.kind === 'group' && ref.id === groupId);
-    if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });
-    const saved = await store.saveRef({ ...group, petName: String(name ?? '') }, group.updatedAt);
-    sync?.nudge();
-    return saved;
-  }));
-  // Вид питомца: студент на панели выбирает один раз, до смерти питомца. Преподаватель меняет вид через справочник.
-  ipcMain.handle('pet:kind', (_e, groupId, kind) => respond(async () => {
-    const group = (await store.directory()).find((ref) => ref.kind === 'group' && ref.id === groupId);
-    if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });
-    if (!PET_KINDS.includes(kind)) throw Object.assign(new Error('bad kind'), { code: 'invalid' });
-    if (edition === 'client' && petKindLocked(group)) throw Object.assign(new Error('locked'), { code: 'locked' });
-    const saved = await store.saveRef({ ...group, petKind: kind, petKindFor: petKindLockKey(group) }, group.updatedAt);
-    sync?.nudge();
-    return saved;
-  }));
-  // Наряд и окрас питомца студенты меняют на панели сами: что надеть из полученных призов и цвет шерсти.
-  // Какие призы получены, считает экран по отметкам; здесь проверяется только, что это призы и окрасы.
-  ipcMain.handle('pet:dress', (_e, groupId, changes) => respond(async () => {
-    const group = (await store.directory()).find((ref) => ref.kind === 'group' && ref.id === groupId);
-    if (!group) throw Object.assign(new Error('no group'), { code: 'not-found' });
-    const next = { ...group };
-    if (changes && typeof changes.look === 'object' && changes.look) next.petLook = changes.look;
-    if (changes && 'coat' in changes) {
-      if (changes.coat && !PET_COATS_IDS.includes(changes.coat)) throw Object.assign(new Error('bad coat'), { code: 'invalid' });
-      next.petCoat = changes.coat;
+    const d = new Date(clockNow());
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const nowTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const { ref, changes } = planStudentChange({
+      student, kind: change?.kind, date: change?.date, groupId: change?.groupId,
+      groups: directory.filter((item) => item.kind === 'group'), events: await store.list(), today, nowTime,
+    });
+    const saved = await store.saveRef(ref, student.updatedAt);
+    // Пару с зафиксированным отчётом или изменённую на другом устройстве пропускаем: о ней скажем.
+    let skipped = 0;
+    for (const { before, after } of changes) {
+      try {
+        await store.save(after, before.updatedAt, { journal: false });
+      } catch (err) {
+        if (!['locked', 'conflict', 'not-found'].includes(err.code)) throw err;
+        skipped += 1;
+      }
     }
-    const saved = await store.saveRef(next, group.updatedAt);
+    sync?.nudge();
+    return { ref: saved, events: changes.length - skipped, skipped };
+  }));
+  // Студент отчитывается о работе сам, в том числе на панели: работа ждёт проверки, баллы — когда преподаватель примет.
+  // Командную работу отчёт одного отмечает всей команде. Принятую работу отчёт не трогает.
+  ipcMain.handle('work:report', (_e, eventId, workId, name) => respond(async () => {
+    const event = (await store.list()).find((item) => item.id === eventId);
+    if (!event || event.cancelled || event.pending) throw Object.assign(new Error('no event'), { code: 'not-found' });
+    const stamp = (() => {
+      const d = new Date(clockNow());
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    })();
+    const mark = (work, assignees) => {
+      if (!assignees.includes(name) || work.closed) throw Object.assign(new Error('not assignee'), { code: 'invalid' });
+      const handIn = { ...(work.handIn ?? {}) };
+      const handInAt = { ...(work.handInAt ?? {}) };
+      for (const who of work.team ? assignees : [name]) {
+        if (handIn[who] === 'done' || handIn[who] === 'sent') continue;
+        handIn[who] = 'sent';
+        handInAt[who] = stamp;
+      }
+      return { handIn, handInAt };
+    };
+    let next;
+    if (workId === 'main') {
+      if (event.type !== 'task' || !event.deadline) throw Object.assign(new Error('no work'), { code: 'not-found' });
+      next = { ...event, ...mark({ handIn: event.handIn, handInAt: event.handInAt, team: event.team, closed: event.deadlineDone }, event.participants) };
+    } else {
+      const work = (event.works ?? []).find((item) => item.id === workId);
+      if (!work) throw Object.assign(new Error('no work'), { code: 'not-found' });
+      next = { ...event, works: event.works.map((item) => (item.id === workId ? { ...item, ...mark(item, item.assignees ?? []) } : item)) };
+    }
+    const saved = await store.save(next, event.updatedAt);
     sync?.nudge();
     return saved;
   }));
@@ -582,6 +604,65 @@ function registerHandlers() {
     return true;
   }));
 
+  // Рабочее расписание из файла учебной части: сначала предпросмотр, потом «Применить».
+  // Между ними файл не перечитывается: применяется ровно то, что было показано.
+  let pendingSchedule = null;
+  const scheduleSummary = ({ parsed, plan, conflicts, warnings, refs, fileGroups, selected }, fileName) => {
+    const short = (lesson) => ({ date: lesson.date, start: lesson.start, end: lesson.end, group: lesson.participant ?? lesson.group, discipline: lesson.discipline, teacher: lesson.teacher, room: lesson.room });
+    const fromEvent = (event) => ({ date: event.date, start: event.start, end: event.end, group: event.schedule?.key?.split('|')[1] ?? '', discipline: event.discipline || event.title, teacher: event.responsible, room: event.place });
+    return {
+      fileName,
+      week: plan.week,
+      weekEnd: plan.weekEnd,
+      groups: parsed.groups.length,
+      lessons: parsed.lessons.length,
+      counts: { create: plan.create.length, update: plan.update.length, cancel: plan.cancel.length, remove: plan.remove.length, unchanged: plan.unchanged },
+      marked: parsed.lessons.filter((lesson) => lesson.changed).map(short),
+      updated: plan.update.slice(0, 200).map(({ before, after }) => ({ before: fromEvent(before), after: fromEvent(after) })),
+      dropped: [...plan.cancel, ...plan.remove].slice(0, 200).map(fromEvent),
+      conflicts: conflicts.map((item) => ({ kind: item.kind, what: item.what, date: item.date, start: item.start, lessons: item.lessons.map(short) })),
+      warnings,
+      refs,
+      fileGroups,
+      selected,
+    };
+  };
+  let pendingFile = null;
+  ipcMain.handle('schedule:pick', (_e, file) => managed(async () => {
+    let source = file;
+    if (!source) {
+      const result = await dialog.showOpenDialog(win, { filters: [{ name: 'Excel', extensions: ['xlsx'] }], properties: ['openFile'] });
+      if (result.canceled) return null;
+      [source] = result.filePaths;
+    }
+    let preview;
+    try {
+      const buffer = await fs.readFile(source);
+      preview = await previewImport(store, buffer, { groups: config.scheduleGroups });
+      pendingFile = { buffer, name: path.basename(source) };
+    } catch (err) {
+      if (err.code === 'schedule-format') throw err;
+      if (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EBUSY') throw err;
+      throw Object.assign(new Error(err.message), { code: 'schedule-format' });
+    }
+    pendingSchedule = preview;
+    return scheduleSummary(preview, path.basename(source));
+  }));
+  // Какие группы загружать: выбор запоминается на этом компьютере для следующих файлов.
+  ipcMain.handle('schedule:groups', (_e, groups) => managed(async () => {
+    if (!pendingFile) throw Object.assign(new Error('nothing to preview'), { code: 'invalid' });
+    config = { ...config, scheduleGroups: (Array.isArray(groups) ? groups : []).map((code) => String(code).trim()).filter(Boolean).slice(0, 60) };
+    saveConfig(homeDir(), config);
+    pendingSchedule = await previewImport(store, pendingFile.buffer, { groups: config.scheduleGroups });
+    return scheduleSummary(pendingSchedule, pendingFile.name);
+  }));
+  ipcMain.handle('schedule:apply', () => managed(async () => {
+    if (!pendingSchedule) throw Object.assign(new Error('nothing to apply'), { code: 'invalid' });
+    const result = await applyImport(store, pendingSchedule);
+    pendingSchedule = null;
+    sync?.nudge();
+    return result;
+  }));
   ipcMain.handle('memo:create', (_e, memo, fileName) => managed(() => saveMemo(memo, fileName)));
   ipcMain.handle('memo:template', () => ({ custom: existsSync(customTemplate()) }));
   ipcMain.handle('memo:template-upload', (_e, file) => managed(async () => {
@@ -810,11 +891,14 @@ function registerHandlers() {
     showAll: config.showAll,
     theme: config.theme,
     uiSize: config.uiSize,
+    lightMode: config.lightMode,
+    tier: deviceTier(),
     lang: config.lang,
     setupDone: config.setupDone,
     memoFrom: config.memoFrom,
     memoSigner: config.memoSigner,
     reportTo: config.reportTo,
+    teacherName: config.teacherName,
     version: app.getVersion(),
     platform: process.platform,
   }));
@@ -837,6 +921,7 @@ function registerHandlers() {
         memoFrom: String(settings.memoFrom ?? '').trim() || config.memoFrom,
         memoSigner: String(settings.memoSigner ?? '').trim() || config.memoSigner,
         reportTo: String(settings.reportTo ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || config.reportTo,
+        teacherName: 'teacherName' in settings ? String(settings.teacherName ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) : config.teacherName,
       };
       saveConfig(homeDir(), config);
       nativeTheme.themeSource = config.theme;
@@ -865,6 +950,33 @@ function registerHandlers() {
     app.relaunch();
     app.exit(0);
   });
+
+  ipcMain.handle('tier:set', (_e, tier) => managed(async () => {
+    if (!['main', 'teacher'].includes(tier)) throw Object.assign(new Error('bad tier'), { code: 'invalid' });
+    config = { ...config, tier };
+    saveConfig(homeDir(), config);
+    sync?.hello();
+    return tier;
+  }));
+
+  // Грейд считает главный компьютер по всей истории, остальные показывают его итог.
+  ipcMain.handle('grades:get', () => respond(() => store.grades()));
+  ipcMain.handle('grades:publish', (_e, rows) => respond(async () => {
+    if (deviceTier() !== 'main' || !Array.isArray(rows)) return false;
+    // При разделении по ПЦК без полного доступа видна не вся история: такой грейд неполный.
+    const policy = await accessPolicy();
+    const access = new Access(config.access);
+    if (policy?.enabled && !(access.full && access.matches(policy))) return false;
+    const changed = await store.setGrades(rows, config.deviceName);
+    if (changed) sync?.nudge();
+    return changed;
+  }));
+
+  ipcMain.handle('light:set', (_e, lightMode) => respond(() => {
+    if (!['auto', 'on', 'off'].includes(lightMode)) return;
+    config = { ...config, lightMode };
+    saveConfig(homeDir(), config);
+  }));
 
   ipcMain.handle('size:set', (_e, uiSize) => respond(() => {
     if (!['small', 'medium', 'large'].includes(uiSize)) return;

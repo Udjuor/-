@@ -14,7 +14,11 @@ const shots = path.resolve(process.env.SHOTS || 'shots');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cal-e2e-'));
 const eventsDir = path.join(home, 'data', 'events');
 // Записи без журнала изменений: он лежит в той же папке.
-const dataFiles = () => fs.readdirSync(eventsDir).filter((name) => !JSON.parse(fs.readFileSync(path.join(eventsDir, name), 'utf8')).kind?.startsWith('change')).length;
+// Журнал изменений и грейд, который главный компьютер сам пересчитывает, не считаются.
+const dataFiles = () => fs.readdirSync(eventsDir).filter((name) => {
+  const kind = JSON.parse(fs.readFileSync(path.join(eventsDir, name), 'utf8')).kind ?? '';
+  return !kind.startsWith('change') && kind !== 'grades';
+}).length;
 fs.mkdirSync(eventsDir, { recursive: true });
 fs.mkdirSync(shots, { recursive: true });
 
@@ -85,7 +89,7 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await app.firstWindow();
   await until(() => opened('splash.html') && opened('index.html'), 'окна программы');
   const splash = opened('splash.html');
-  await splash.waitForSelector('#splash-logo .petsprite');
+  await splash.waitForSelector('#splash-logo img');
   await splash.waitForFunction(() => document.getElementById('splash-version').textContent);
   assert.match(await splash.textContent('body'), /Kerdi:s[\s\S]*Время для того, что важно![\s\S]*Автор: Udjuor[\s\S]*Версия \d+\.\d+\.\d+/);
   const sizes = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ size: w.getSize(), visible: w.isVisible(), top: w.isAlwaysOnTop() })));
@@ -98,6 +102,8 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   await until(async () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), 'показ главного окна');
   const page = opened('index.html');
   assert.equal(await page.title(), 'Kerdiis');
+  // Сценарии ниже заполняют всю форму сразу; анкета по шагам проверяется отдельно.
+  await page.evaluate(() => localStorage.setItem('formAll', '1'));
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   // Playwright по умолчанию подменяет тему страницы, а нужна настоящая тема программы.
@@ -632,119 +638,6 @@ const page_shot = (target, name) => target.screenshot({ path: path.join(shots, `
   if (process.env.REPORT_COPY) fs.copyFileSync(reportPdf, process.env.REPORT_COPY);
   await shot('report-buttons');
   await page.click('#reports [aria-label=Закрыть]');
-
-  // Студия группы: поле со студентами-персонажами, атмосфера от посещаемости, задачи, покупки, конструктор.
-  await page.waitForSelector('#studio-open:not([hidden])');
-  await page.click('#studio-open');
-  await page.waitForSelector('#studio[open] .stscene');
-  await page.click('#studio .petgroups button:has-text("ИС-21")').catch(() => {});
-  await page.waitForSelector('#studio-open:has-text("ИС-21")');
-  assert.ok(await page.locator('#studio .stscene .stperson').count() > 0, 'персонажи в студии');
-  assert.match(await page.textContent('#studio .studiostats'), /Гонорар[\s\S]*Репутация[\s\S]*Атмосфера/);
-  // Приближение и «вся студия» меняют видимую часть поля.
-  const wholeBox = await page.getAttribute('#studio .stscene', 'viewBox');
-  await page.click('#studio [aria-label="Приблизить"]');
-  assert.notEqual(await page.getAttribute('#studio .stscene', 'viewBox'), wholeBox);
-  await page.click('#studio [aria-label="Вся студия"]');
-  assert.equal(await page.getAttribute('#studio .stscene', 'viewBox'), wholeBox);
-  await shot('studio');
-  // Мышью на компьютере преподавателя: после перетаскивания поля выбор в ленте команды работает.
-  const field = await page.locator('#studio .stscene').boundingBox();
-  await page.mouse.move(field.x + field.width / 2, field.y + field.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(field.x + field.width / 2 - 80, field.y + field.height / 2 - 40, { steps: 5 });
-  await page.mouse.up();
-  await page.click('#studio .studioteam button >> nth=0');
-  await page.waitForSelector('#studio .studiocard');
-  await page.click('#studio .studiocard .closebutton');
-  await page.waitForSelector('#studio .studiocard', { state: 'detached' });
-  // И нажатием мышью по персонажу на поле.
-  const someone = page.locator('#studio .stscene .stperson').first();
-  const someoneName = await someone.getAttribute('data-person');
-  // Персонаж дышит (анимация), поэтому нажимаем по его месту, не дожидаясь неподвижности.
-  await someone.click({ force: true });
-  await page.waitForSelector(`#studio .studiocard:has-text("${someoneName}")`);
-  await page.waitForSelector('#studio .studioteam .studiograde', { state: 'attached' });
-  // Фоновое обновление данных (раз в 10 секунд) не пересобирает поле, если в студии ничего не изменилось.
-  const scene = await page.$('#studio .stscene');
-  await page.waitForTimeout(11000);
-  assert.equal(await scene.evaluate((node) => node.isConnected), true, 'поле не пересобрано без изменений');
-  // Прямое управление: выбранный персонаж идёт туда, куда нажали на поле; стрелки двигают его.
-  const target = await page.$eval('#studio .stscene', (svg) => {
-    const point = new DOMPoint(232 + (10 - 6) * 8, 44 + (10 + 6) * 4).matrixTransform(svg.getScreenCTM());
-    return { x: point.x, y: point.y };
-  });
-  const walker = `#studio .stscene .stperson[data-person="${someoneName}"]`;
-  const standing = await page.$eval(walker, (node) => node.style.transform);
-  await page.mouse.click(target.x, target.y);
-  await page.waitForFunction((selector) => /стоит, куда отправили/.test(document.querySelector(selector)?.getAttribute('aria-label') ?? ''), walker);
-  // Персонаж идёт шагом: ждём, пока он двинется туда, куда нажали.
-  await page.waitForFunction((selector) => /translate\(264px, 108px\)/.test(document.querySelector(selector)?.style.transform ?? ''), walker);
-  const sent = await page.$eval(walker, (node) => node.style.transform);
-  assert.notEqual(sent, standing, 'персонаж пошёл на новое место');
-  await page.keyboard.press('ArrowRight');
-  await page.waitForFunction(([selector, old]) => document.querySelector(selector)?.style.transform !== old, [walker, sent]);
-  await shot('studio-command');
-  await page.click('#studio .studiocard .closebutton');
-  await page.click('#studio [aria-label=Закрыть]');
-
-  const tiny = ['Алексеева Мария', 'Борисов Илья', 'Васильева Дарья', 'Тестов Ученик1'];
-  // Три четверти группы прогуливают: по 8 за день, на девятый день студия замирает.
-  for (let i = 0; i < 10; i += 1) {
-    const lost = await teacherStore.save({ title: `Прогул ${i}`, type: 'lesson', date: day(-10 + i), start: '09:00', end: '10:00', participants: tiny, devices: ['00000000-0000-4000-8000-000000000000'] });
-    await teacherStore.saveMark(lost.id, tiny[0], 'present', { at: new Date(`${day(-10 + i)}T09:00`).toISOString() });
-  }
-  await teacher.syncWith('127.0.0.1:47800');
-  await page.waitForSelector('#studio-open[data-mood="dead"]', { timeout: 20000 });
-  await page.click('#studio-open');
-  await page.waitForSelector('#studio[open] .stscene');
-  assert.match(await page.textContent('#studio .petmood'), /Студия замерла/);
-  assert.equal(await page.locator('#studio .healthchart').count(), 1, 'график атмосферы');
-  for (const label of await page.locator('#studio .stscene .stperson').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))) assert.match(label, /ждёт/, 'в замершей студии все ждут');
-  assert.equal(await page.locator('#studio .stscene .sttag').count(), 0, 'имён над головами нет');
-  await page.waitForSelector('#ticker .notice-red:has-text("студия замерла")', { state: 'attached' });
-  await shot('studio-dead');
-  await page.click('#studio >> text=Запустить студию заново');
-  await page.waitForSelector('#studio-mood strong:text-is("70")');
-  await page.waitForSelector('#ticker .notice:has-text("студия замерла")', { state: 'detached' });
-  await until(async () => (await teacherStore.directory()).some((r) => r.petDeaths?.length === 1), 'запись об остановке на другом устройстве');
-  await page.click('#studio [aria-label=Закрыть]');
-
-  // Гонорар — баллы грейда группы: ручные баллы его поднимают. Покупки по порядку, с нужного уровня.
-  for (let i = 0; i < 12; i += 1) await teacherStore.saveRef({ kind: 'bonus', name: `Съёмка ${i}`, student: 'Тестов Ученик1', date: day(0), points: 100 });
-  // Задача персонажа — работа, выданная студенту.
-  await teacherStore.save({ title: 'Ролик о колледже', type: 'task', date: day(0), start: '10:00', end: '11:00', participants: ['Тестов Ученик1'], deadline: `${day(5)}T18:00`, workKind: 'videoEdit', devices: ['00000000-0000-4000-8000-000000000000'] });
-  await teacher.syncWith('127.0.0.1:47800');
-  await page.click('#studio-open');
-  await page.waitForSelector('#studio[open] .stscene');
-  await until(async () => Number(await page.textContent('#studio-money strong')) >= 1000, 'гонорар от баллов');
-  assert.equal(await page.locator('#studio [data-item="camera"] .price').isDisabled(), true, 'камера — со второго уровня');
-  await page.click('#studio [data-item="level2"] .price');
-  await page.waitForSelector('#studio [data-item="level2"] .have');
-  await page.click('#studio [data-item="camera"] .price');
-  await page.waitForSelector('#studio [data-item="camera"] .have');
-  await until(async () => (await teacherStore.directory()).some((r) => r.kind === 'group' && r.studioBought?.includes('level2') && r.studioBought.includes('camera')), 'покупки на другом устройстве');
-  assert.match(await page.textContent('#studio-money'), /уровень 2 из 4/);
-  // Карточка персонажа: его задачи, место по виду работы.
-  await page.click('#studio .studioteam [data-student="Тестов Ученик1"]');
-  await page.waitForSelector('#studio .studiocard:has-text("Тестов Ученик1")');
-  assert.match(await page.textContent('#studio .studiocard'), /Текущие задачи[\s\S]*Ролик о колледже[\s\S]*Монтаж ролика/);
-  await shot('studio-card');
-  // Конструктор: внешность и роль, запись у студента.
-  await page.click('#studio-look');
-  await page.waitForSelector('#avatar[open] .avatarpreview .stavatar');
-  assert.equal(await page.inputValue('#avatar-who'), (await teacherStore.directory()).find((r) => r.kind === 'student' && r.name === 'Тестов Ученик1').id);
-  await page.click('#avatar [data-field="body"][data-value="f"]');
-  await page.click('#avatar [data-field="hair"][data-value="braid"]');
-  await page.fill('#avatar-nick', 'Тест<1>');
-  await page.click('#avatar [data-tab="clothes"]');
-  await page.click('#avatar [data-field="top"][data-value="national"]');
-  assert.equal(await page.locator('#avatar [data-tab="role"], #avatar [data-field="eyes"]').count(), 0, 'роль и цвет глаз не выбираются');
-  await shot('avatar');
-  await page.click('#avatar-save');
-  await page.waitForSelector('#avatar', { state: 'hidden' });
-  await until(async () => (await teacherStore.directory()).some((r) => r.name === 'Тестов Ученик1' && r.look?.body === 'f' && r.look?.hair === 'braid' && r.look?.top === 'national' && !r.studioRole && r.nick === 'Тест1'), 'персонаж на другом устройстве');
-  await page.click('#studio [aria-label=Закрыть]');
 
   // Служебная записка: сама при назначении на практику, не для занятий.
   const documents = path.join(home, 'documents');

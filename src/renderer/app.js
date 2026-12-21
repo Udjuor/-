@@ -2,13 +2,11 @@ import { CANCEL_REASONS, JOURNAL_ACTIONS, JOURNAL_FIELD_LABELS, SIGNAL_ABSENT_WE
 import { qrPath } from './qr.mjs';
 import {
   ABSENCE_REASONS, ABSENT_FROM_MINUTE, EVENT_TYPES, STUDY_DAY, isAllDay, MAX_REPEATS, REPEATS, practiceSpan, repeatDates, seriesFrom, LATE_FROM_MINUTE, actualStart, countsLateness, startDelay, OWN_CAMERA, activeNotices, addDays, addMonths, buildReport, busyFrom, TEMPLATE_FIELDS, deadlineAlerts, deadlineList, deadlineState, equipmentCount, equipmentGroup, equipmentLabel, equipmentNow, groupEquipment, EQUIPMENT_GROUPS, OTHER_EQUIPMENT_GROUP, eventState, eventsOn, findConflicts, freeStock, fromISO, groupMembers, memoApplies, memoData, fromMinutes, hourRange, layoutDay,
-  monthWeeks, nameKey, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
+  monthWeeks, nameKey, inRoom, roomDay, roomOf, placeConflicts, disciplineTitle, teacherReport, teacherNames, personKey, needsMemo, hasPaper, hasRoles, roleOf, takesAttendance, handInOf, handInSummary, debtors, WORK_KINDS, WORK_SPEEDS, WORK_POINTS, defaultDue, suggestWorks, workAlerts, workDone, workKindName, workSpeed, workSpeedName, workStatus, workSummary, worksOf, roleStats, decisionList, weekStart, weeklySummaryCsv, groupWeek, breakBoard, bestGroupOfMonth, yearChronicle, schoolYearOf, gradeReport, semesterOf, ratingPeriod, pastWorkChanges, PAST_WORK_TYPES, studentFile, GRADE_LEVELS, greetingName, birthdaysOn, pickGreeting, splitPeople, parseBirthday, rollStage, lessonIsNow, lessonOver, arrivalNow, parentGroup, pendingCertificates, parseEquipment, plural, rollCall, shortages, splitList, splitNames, suggestedStart, statusName, toCsv, toISO, toMinutes, typeName, uniqueValues, visibleOn, weekDays,
 } from './logic.mjs';
 
-import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting } from './skins.mjs';
-import { petChange, petStatus } from './pet.mjs';
+import { SHAPES, SKINS, activeSkin, garlandLayout, holidayGreeting, lightActive } from './skins.mjs';
 import { devReport } from './devreport.mjs';
-import { LOOK_OPTIONS, LOOK_TABS, STUDIO_ITEMS, avatarSvg, buyState, cleanNick, commandAt, floorPoint, lookLabel, lookOf, nickOf, NICK_MAX, personPoint, placeCast, presentToday, reputation, spentOf, studentTasks, studioLevel, studioMembers, studioScene, taskRole } from './studio.mjs';
 import { LANGUAGES, locale, t, tp, translatePage } from './i18n.mjs';
 
 const POLL_MS = 10_000;
@@ -77,6 +75,7 @@ const timeRange = (e) => (isAllDay(e) ? t('Весь день, {0}–{1}', [e.sta
 const peopleCount = (n) => tp('people', n);
 
 function periodTitle() {
+  if (state.view === 'room') return t('Аудитория {0} · {1}', [myRoom()?.name ?? '', fmt(state.date, { weekday: 'long', day: 'numeric', month: 'long' })]);
   if (state.view === 'day') return capitalize(fmt(state.date, { weekday: 'long', day: 'numeric', month: 'long' }));
   if (state.view === 'month') return capitalize(fmt(state.date, { month: 'long', year: 'numeric' }));
   const days = weekDays(state.date);
@@ -398,7 +397,11 @@ function render() {
   }
   const board = $('board');
   board.replaceChildren();
-  if (state.view === 'month') renderMonth(board);
+  const roomButton = document.querySelector('.views [data-view=room]');
+  if (roomButton) roomButton.hidden = !myRoom();
+  if (state.view === 'room' && !myRoom()) state.view = 'week';
+  if (state.view === 'room') renderRoom(board);
+  else if (state.view === 'month') renderMonth(board);
   else if (state.view === 'week') renderWeek(board);
   else {
     const strip = deadlineStrip([state.date]);
@@ -415,6 +418,75 @@ function move(direction) {
   if (state.view === 'month') state.date = addMonths(state.date, direction);
   else state.date = addDays(state.date, state.view === 'week' ? 7 * direction : direction);
   render();
+}
+
+/* Аудитория панели */
+
+/** Выбор аудитории, где стоит это устройство. Сохраняется сразу и расходится по сети. */
+function roomPicker(id) {
+  const rooms = refsOf('room').filter((room) => !room.outside);
+  if (!rooms.length) return null;
+  const status = h('p', { class: 'help', role: 'status' }, t('Панель покажет пары и события этой аудитории и вернётся к ним после паузы.'));
+  const select = h('select', {
+    id,
+    onchange: async () => {
+      const result = await api.bindRoom(select.value || null);
+      status.textContent = result.ok ? t('Сохранено.') : storeMessage(result);
+      await loadDirectory();
+      render();
+    },
+  }, h('option', { value: '' }, t('Не в аудитории')), rooms.map((room) => h('option', { value: room.id, selected: myRoom()?.id === room.id }, room.name)));
+  return h('div', { class: 'field settingnext' }, h('label', { for: id }, t('Где стоит это устройство')), select, status);
+}
+
+/** Аудитория, в которой стоит это устройство: его номер в списке панелей аудитории. */
+const myRoom = () => refsOf('room').find((room) => (room.panels ?? []).includes(state.settings?.deviceId)) ?? null;
+
+
+/** Пометки пары из расписания: замена, практика, экзамен, отмена. */
+function lessonBadges(event) {
+  return [
+    event.cancelled && h('span', { class: 'badge cancelled' }, t('Не состоится')),
+    event.schedule?.changed && h('span', { class: 'badge changed' }, t('Замена')),
+    event.schedule?.practice && h('span', { class: 'badge practice' }, t('Практика')),
+    event.schedule?.exam && h('span', { class: 'badge exam' }, t('Экзамен')),
+  ].filter(Boolean);
+}
+
+const eventGroup = (event) => event.schedule?.group || '';
+
+/** Главный экран панели: что сейчас в этой аудитории и что будет дальше сегодня. */
+function renderRoom(board) {
+  const room = myRoom();
+  const today = now();
+  const items = roomDay(state.allEvents, room, state.date);
+  const isToday = state.date === today.iso;
+  const current = isToday ? items.find((event) => !event.cancelled && event.start <= today.time && today.time < event.end) : null;
+  const next = isToday ? items.find((event) => !event.cancelled && event.start > today.time) : null;
+  const card = (event, label) => h('section', { class: `roomnow t-${event.type}` },
+    h('p', { class: 'roomlabel' }, label),
+    h('h2', {}, event.title),
+    h('p', { class: 'roomfacts' }, [timeRange(event), eventGroup(event), event.responsible].filter(Boolean).join(' · ')),
+    h('div', { class: 'badges' }, lessonBadges(event)),
+    h('div', { class: 'roomactions' },
+      takesAttendance(event) && !event.cancelled && h('button', { type: 'button', class: 'primary', id: 'room-roll', onclick: () => openRoll(event.id) }, t('Отметить присутствие')),
+      h('button', { type: 'button', class: 'plain', onclick: () => openEvent(event.id) }, t('Подробнее'))));
+  const changes = items.filter((event) => event.cancelled || event.schedule?.changed);
+  board.append(h('div', { class: 'roomscreen' },
+    current ? card(current, t('Сейчас')) : isToday && h('section', { class: 'roomnow free' },
+      h('p', { class: 'roomlabel' }, t('Сейчас')), h('h2', {}, t('Аудитория свободна')),
+      next && h('p', { class: 'roomfacts' }, t('Следующая пара в {0}', [next.start]))),
+    current && next && card(next, t('Дальше')),
+    changes.length > 0 && h('p', { class: 'roomchanges', role: 'status' }, t('Изменения сегодня: {0}', [changes.length])),
+    h('section', { class: 'roomlist' },
+      h('h3', {}, isToday ? t('Сегодня в аудитории') : t('В этот день в аудитории')),
+      items.length
+        ? h('ol', {}, items.map((event) => h('li', { class: [event.cancelled && 'cancelled', current?.id === event.id && 'now', isToday && event.end <= today.time && 'past'].filter(Boolean).join(' ') },
+          h('button', { type: 'button', class: 'roomrow', onclick: () => openEvent(event.id) },
+            h('span', { class: 'roomtime' }, timeRange(event)),
+            h('span', { class: 'roomtitle' }, h('strong', {}, event.title), h('span', {}, [eventGroup(event), event.responsible].filter(Boolean).join(' · '))),
+            h('span', { class: 'badges' }, lessonBadges(event))))))
+        : h('p', { class: 'help' }, t('Занятий и событий в аудитории нет.')))));
 }
 
 /* Данные */
@@ -441,11 +513,17 @@ async function refresh() {
   }
   if (changed || bannerChanged) render();
   await loadDirectory();
+  // Панель, которую поставили в аудиторию, при запуске открывает экран этой аудитории.
+  if (!state.roomShown && isClient() && myRoom()) {
+    state.roomShown = true;
+    state.view = 'room';
+    render();
+  }
   await loadAttendance();
   await loadDevices();
   await loadProposals();
   await loadSkin();
-  refreshPet();
+  await loadGrades();
   refreshTicker();
   refreshGear();
   if ($('journal').open) loadJournal();
@@ -461,6 +539,8 @@ async function loadAttendance() {
   const result = await api.attendance();
   if (!result.ok || JSON.stringify(result.value) === JSON.stringify(state.attendance)) return;
   state.attendance = result.value;
+  // Сигналы считаются по отметкам: пришли новые — пересчитать счётчик (раньше это делало обновление студии).
+  refreshSignals();
   if (!$('roll').open) return;
   if (editingTime()) rollStale = true;
   else redrawRoll?.();
@@ -577,9 +657,54 @@ async function loadDirectory() {
   if (dialog.open && !typing) drawCatalog();
 }
 
+// Студенты в академе и отчисленные не учатся: их нет в перекличке, выборе участников, грейде и сигналах.
+// В справочнике и личном деле они видны через allStudents().
 const refsOf = (kind) => state.directory
-  .filter((ref) => ref.kind === kind)
+  .filter((ref) => ref.kind === kind && !(kind === 'student' && ref.status))
   .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+const allStudents = () => state.directory.filter((ref) => ref.kind === 'student').sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+const statusText = (student) => (student.status === 'leave' ? t('академ с {0}', [shortDay(student.statusFrom)]) : student.status === 'expelled' ? t('отчислен с {0}', [shortDay(student.statusFrom)]) : '');
+
+/** Форма перевода, академа, возврата или отчисления студента с даты. */
+function studentChangeRow(student) {
+  const away = Boolean(student.status);
+  const kinds = away ? [['return', t('Вернуть в группу')], ['expel', t('Отчислить')]].filter(([id]) => !(id === 'expel' && student.status === 'expelled'))
+    : [['move', t('Перевести в группу')], ['leave', t('Академ')], ['expel', t('Отчислить')]];
+  let kind = kinds[0][0];
+  const groups = refsOf('group');
+  const group = h('select', { id: 'c-move-group', 'aria-label': t('Группа') }, groups.filter((g) => away || g.id !== student.groupId).map((g) => h('option', { value: g.id }, g.name)));
+  const date = h('input', { id: 'c-move-date', type: 'date', value: now().iso, 'aria-label': t('С какого дня') });
+  const hint = h('p', { class: 'help' });
+  const kindRow = h('div', { class: 'targets', role: 'group', 'aria-label': t('Что сделать') });
+  const draw = () => {
+    kindRow.replaceChildren(...kinds.map(([id, label]) => h('button', { type: 'button', 'aria-pressed': String(kind === id), 'data-change': id, onclick: () => { kind = id; draw(); } }, label)));
+    group.hidden = !['move', 'return'].includes(kind);
+    hint.textContent = {
+      move: t('С этого дня студент уходит из пар старой группы и попадает в пары новой, загруженные из расписания. Прошлые отметки и баллы остаются.'),
+      leave: t('С этого дня студента нет в парах, перекличке, грейде и на панелях. История сохраняется, вернуть можно в любую группу.'),
+      return: t('Студент снова учится и попадает в будущие пары выбранной группы.'),
+      expel: t('Студент уходит из всех будущих событий. Запись и история остаются в справочнике.'),
+    }[kind];
+  };
+  draw();
+  return h('li', { class: 'refrow editing studentchange' },
+    h('div', { class: 'refname' }, h('p', {}, student.name), statusText(student) && h('span', {}, statusText(student))),
+    kindRow, group, date,
+    h('button', { type: 'button', class: 'primary', id: 'c-move-apply', onclick: async () => {
+      if (!date.value) return;
+      const result = await api.changeStudent(student.id, { kind, date: date.value, groupId: group.value });
+      catalog.changing = null;
+      if (result.ok) {
+        catalog.message = result.value.skipped
+          ? t('Готово. Пар изменено: {0}; не изменено {1}: по ним отчёт уже зафиксирован или их изменили на другом устройстве.', [result.value.events, result.value.skipped])
+          : t('Готово. Пар изменено: {0}.', [result.value.events]);
+        await refresh();
+      }
+      await commitCatalog(result.ok ? { ok: true } : result);
+    } }, t('Применить')),
+    h('button', { type: 'button', class: 'plain', onclick: () => { catalog.changing = null; drawCatalog(); } }, t('Отмена')),
+    hint);
+}
 
 /** Сколько повторов можно отправить с панели за раз (столько же проверяет программа). */
 const PANEL_SERIES_MAX = 30;
@@ -909,7 +1034,7 @@ function showDetails(id) {
         h('label', { for: 'cancel-reason' }, t('Почему не состоялось')),
         reason,
         h('datalist', { id: 'cancel-reasons' }, CANCEL_REASONS.map((text) => h('option', { value: t(text) }))),
-        h('p', { class: 'help' }, t('Отметки на нём не ставятся, в отчёты, сигналы и здоровье питомца оно не идёт. Студенты увидят «Не состоялось» на телефоне.'))),
+        h('p', { class: 'help' }, t('Отметки на нём не ставятся, в отчёты и сигналы оно не идёт. Студенты увидят «Не состоялось» на телефоне.'))),
       h('button', { class: 'plain', onclick: showActions }, t('Оставить')),
       h('button', { class: 'danger', id: 'cancel-confirm', onclick: () => setCancelled(event, true, reason.value.trim()) }, t('Не состоялось')),
     );
@@ -1138,7 +1263,11 @@ async function openForm(source = {}) {
     type: 'button',
     class: `t-${id}`,
     'aria-pressed': String(draft.type === id),
-    onclick: () => { draft.type = id; drawTypes(); showPrep(); showDeadline(); showRepeat(); drawRoles(); drawHints(); drawDecisions(); updateConflicts(); },
+    onclick: () => {
+      draft.type = id; drawTypes(); showPrep(); showDeadline(); showRepeat(); drawRoles(); drawHints(); drawDecisions(); updateConflicts();
+      // В анкете выбор типа — ответ на первый вопрос: сразу следующий шаг.
+      if (wizardOn && stepIndex === 0) go(1);
+    },
   }, t(label))));
   drawTypes();
   const typeField = h('div', { class: 'field' }, h('span', { class: 'label', id: 'l-type' }, t('Тип')), typeRow);
@@ -1289,6 +1418,31 @@ async function openForm(source = {}) {
   place.append(attachSuggest(place.querySelector('input'), () => state.allEvents.map((e) => e.place), (value) => {
     $('f-place').value = value;
   }));
+  // Аудитории из справочника кнопками: сначала те, где может идти дисциплина, занятые помечены.
+  const roomChoices = h('div', { class: 'targets roomchoices', role: 'group', 'aria-label': t('Аудитории') });
+  place.append(roomChoices);
+  function drawRoomChoices() {
+    const rooms = refsOf('room');
+    roomChoices.hidden = !rooms.length;
+    if (!rooms.length) return;
+    const event = read();
+    const discipline = refsOf('discipline').find((item) => nameKey(item.name) === nameKey(disciplineTitle(event.title)));
+    const allowed = (room) => discipline?.rooms?.some((name) => inRoom(room, name)) ?? false;
+    const ordered = [...rooms].sort((a, b) => Number(allowed(b)) - Number(allowed(a)) || Number(Boolean(a.outside)) - Number(Boolean(b.outside)) || a.name.localeCompare(b.name, 'ru', { numeric: true }));
+    roomChoices.replaceChildren(...ordered.slice(0, 40).map((room) => {
+      const busy = placeConflicts({ ...event, type: 'event', place: room.name }, state.allEvents, { rooms }).length > 0;
+      return h('button', {
+        type: 'button',
+        class: busy ? 'busy' : allowed(room) ? 'allowed' : '',
+        'aria-pressed': String(inRoom(room, event.place)),
+        title: busy ? t('Занята в это время') : '',
+        onclick: () => { $('f-place').value = room.name; updateConflicts(); },
+      }, busy ? t('{0} · занята', [room.name]) : room.name);
+    }));
+  }
+  const titleList = h('datalist', { id: 'f-titles' }, [...new Set([...refsOf('discipline').map((ref) => ref.name), ...state.allEvents.map((e) => e.title)])].slice(0, 300).map((name) => h('option', { value: name })));
+  title.querySelector('input').setAttribute('list', 'f-titles');
+  title.append(titleList);
   const responsible = field(t('Ответственный'), 'f-responsible', { value: source.responsible ?? '', autocomplete: 'off' }, 'half');
   const responsibleInput = responsible.querySelector('input');
   responsible.append(h('div', { class: 'adder' }, responsibleInput, h('button', {
@@ -1393,8 +1547,13 @@ async function openForm(source = {}) {
     const event = read();
     const found = findConflicts(event, state.allEvents, refsOf('equipment'));
     const lacking = shortages(event, state.allEvents, refsOf('equipment'));
-    conflictBox.hidden = !found.length && !lacking.length;
+    const places = placeConflicts(event, state.allEvents, { rooms: refsOf('room'), disciplines: refsOf('discipline') });
+    conflictBox.hidden = !found.length && !lacking.length && !places.length;
+    drawRoomChoices();
     conflictBox.replaceChildren(
+      places.map((item) => (item.kind === 'room'
+        ? h('p', { class: 'placeclash' }, t('Аудитория {0} занята: {1}', [item.name, eventLabel(item.event)]))
+        : h('p', { class: 'placeclash' }, t('«{0}» проходит только в аудиториях: {1}', [item.name, item.rooms.join(', ')])))),
       found.length > 0 && h('h3', {}, t('Уже заняты в это время')),
       found.length > 0 && h('ul', {}, found.map((c) => h('li', {}, `${c.name}: ${eventLabel(c.event)}`))),
       lacking.length > 0 && h('h3', {}, t('Не хватает техники')),
@@ -1596,6 +1755,100 @@ async function openForm(source = {}) {
     );
   };
 
+  /*
+   * Новое событие — анкета по шагам: один вопрос на экране, лишние для этого типа шаги пропускаются.
+   * Правка открывает всю форму сразу: там обычно меняют одно поле.
+   */
+  const notesField = h('div', { class: 'field' },
+    h('label', { for: 'f-notes' }, t('Примечание')),
+    h('textarea', { id: 'f-notes', maxlength: 2000 }, source.notes ?? ''));
+  const wizard = !source.id;
+  // Преподаватель может открыть всю форму сразу; на его компьютере выбор запоминается, на общей панели — нет.
+  let wizardOn = wizard && (isClient() || localStorage.getItem('formAll') !== '1');
+  const summaryBox = h('dl', { class: 'wizardsummary' });
+  const drawSummary = () => {
+    const event = read();
+    const rows = [
+      [t('Тип'), t(typeName(event.type))],
+      [t('Название'), event.title],
+      [t('Когда'), `${shortDay(event.date)}, ${timeRange(event)}${repeatSelect.value && until.value ? ` · ${tp('events', repeatPlan().length)}` : ''}`],
+      [t('Место'), event.place],
+      [t('Ответственный'), event.responsible],
+      [t('Участники'), event.participants.length ? peopleCount(event.participants.length) : ''],
+      [t('Техника'), event.equipment.join(', ')],
+      [t('Срок сдачи'), event.deadline ? event.deadline.replace('T', ' ') : ''],
+    ].filter(([, value]) => value);
+    summaryBox.replaceChildren(...rows.flatMap(([name, value]) => [h('dt', {}, name), h('dd', {}, value)]));
+  };
+  const stepBox = (question, help, ...items) => h('div', { class: 'fields wizardstep', hidden: true },
+    h('h3', { class: 'stepquestion' }, question), help && h('p', { class: 'help' }, help), ...items);
+  const wizardSteps = wizard ? [
+    { box: stepBox(t('Что создаём?'), null, typeField) },
+    { box: stepBox(t('Как называется?'), t('Для занятия — дисциплина, для задания — что нужно сделать.'), title), check: () => (read().title ? '' : t('Укажите название')) },
+    { box: stepBox(t('Когда?'), null, date, allDayField, from, to, repeat, prep, deadline), check: () => {
+      const event = read();
+      if (!event.date) return t('Укажите дату');
+      return event.start && event.end && event.start < event.end ? '' : t('Окончание должно быть позже начала');
+    } },
+    { box: stepBox(t('Где проходит?'), t('Выберите аудиторию из справочника или напишите место. Занятые в это время аудитории помечены.'), place, offsiteField) },
+    { box: stepBox(t('Кто ответственный?'), null, responsible, unitField) },
+    { box: stepBox(t('Кто участвует?'), null, participants.element, hintBox, rolesBox, decisionsBox) },
+    { box: stepBox(t('Что понадобится?'), t('Техника и панели, на которых показать событие. Можно пропустить.'), equipment.element, ownBox, targets), skip: () => draft.type === 'meeting' },
+    { box: stepBox(t('Всё верно?'), t('Проверьте и сохраните. Вернуться к любому шагу можно кнопкой «Назад».'), summaryBox, notesField), summary: true },
+  ] : [];
+  let stepIndex = 0;
+  const visibleSteps = () => wizardSteps.filter((step) => !step.skip?.());
+  const backButton = h('button', { type: 'button', class: 'plain', id: 'f-back', onclick: () => go(-1) }, t('Назад'));
+  const nextButton = h('button', { type: 'button', class: 'primary', id: 'f-next', onclick: () => go(1) }, t('Далее'));
+  const allButton = h('button', { type: 'button', class: 'plain small', id: 'f-allfields', onclick: () => {
+    if (!isClient()) localStorage.setItem('formAll', wizardOn ? '1' : '0');
+    wizardOn = !wizardOn;
+    stepIndex = 0;
+    showStep();
+  } });
+  function showStep() {
+    if (!wizard) return;
+    allButton.textContent = wizardOn ? t('Вся форма сразу') : t('По шагам');
+    if (!wizardOn) {
+      for (const step of wizardSteps) step.box.hidden = false;
+      drawSummary();
+      $('f-stepcount').replaceChildren(allButton);
+      backButton.hidden = true;
+      nextButton.hidden = true;
+      nextButton.classList.remove('primary');
+      save.hidden = false;
+      conflictBox.classList.remove('early');
+      updateConflicts();
+      return;
+    }
+    const steps = visibleSteps();
+    const current = steps[stepIndex];
+    for (const step of wizardSteps) step.box.hidden = step !== current;
+    if (current.summary) drawSummary();
+    $('f-stepcount').replaceChildren(t('Шаг {0} из {1}', [stepIndex + 1, steps.length]), ' ', allButton);
+    nextButton.classList.add('primary');
+    backButton.hidden = stepIndex === 0;
+    nextButton.hidden = stepIndex === steps.length - 1;
+    save.hidden = !nextButton.hidden;
+    // Конфликты видны с шага «Когда», чтобы не пугать пустой формой.
+    conflictBox.classList.toggle('early', stepIndex < 2);
+    message.textContent = '';
+    updateConflicts();
+    current.box.querySelector('input:not([type=checkbox]):not([hidden]), select, textarea')?.focus();
+  }
+  function go(direction) {
+    const steps = visibleSteps();
+    if (direction > 0) {
+      participants.commit();
+      equipment.commit();
+      const problem = steps[stepIndex].check?.() ?? '';
+      message.textContent = problem;
+      if (problem) return;
+    }
+    stepIndex = Math.max(0, Math.min(steps.length - 1, stepIndex + direction));
+    showStep();
+  }
+
   const form = h('form', {
     novalidate: true,
     class: 'sheetform',
@@ -1605,6 +1858,10 @@ async function openForm(source = {}) {
     },
     onsubmit: async (e) => {
       e.preventDefault();
+      if (wizardOn && stepIndex < visibleSteps().length - 1) {
+        go(1);
+        return;
+      }
       participants.commit();
       equipment.commit();
       const event = read();
@@ -1663,13 +1920,12 @@ async function openForm(source = {}) {
     },
   },
     h('div', { class: 'sheetbody' },
-      h('div', { class: 'fields' },
-        typeField, title, date, allDayField, from, to, repeat, prep, deadline, place, offsiteField, responsible, unitField, targets,
-        participants.element, hintBox, rolesBox, decisionsBox, equipment.element, ownBox, conflictBox,
-        h('div', { class: 'field' },
-          h('label', { for: 'f-notes' }, t('Примечание')),
-          h('textarea', { id: 'f-notes', maxlength: 2000 }, source.notes ?? '')))),
-    h('div', { class: 'sheetfoot' }, save, message));
+      wizard
+        ? [h('p', { class: 'stepcount', id: 'f-stepcount', role: 'status' }), ...wizardSteps.map((step) => step.box), conflictBox]
+        : h('div', { class: 'fields' },
+          typeField, title, date, allDayField, from, to, repeat, prep, deadline, place, offsiteField, responsible, unitField, targets,
+          participants.element, hintBox, rolesBox, decisionsBox, equipment.element, ownBox, conflictBox, notesField)),
+    h('div', { class: 'sheetfoot' }, wizard && backButton, wizard && nextButton, save, message));
 
   dialog.replaceChildren(
     h('div', { class: 'sheethead' }, h('h2', {}, source.id ? t('Изменить событие') : t('Новое событие')), closeButton(dialog)),
@@ -1678,7 +1934,7 @@ async function openForm(source = {}) {
   dialog.showModal();
   showTimes();
   updateConflicts();
-  if (!source.id) $('f-title').focus();
+  if (wizard) showStep();
 }
 
 /* Выбор из списка */
@@ -1879,7 +2135,7 @@ function openStockPicker({ event, values, qty, holders, done }) {
 
 /* Справочники */
 
-const catalog = { tab: 'groups', groupId: null, editing: null, confirming: null, message: '' };
+const catalog = { tab: 'groups', groupId: null, editing: null, confirming: null, changing: null, message: '' };
 
 const CATALOG_TABS = [
   ['groups', t('Группы и студенты')],
@@ -1887,7 +2143,12 @@ const CATALOG_TABS = [
   ['teacher', t('Преподаватели')],
   ['unit', t('ПЦК')],
   ['role', t('Роли')],
+  ['room', t('Аудитории')],
+  ['discipline', t('Дисциплины')],
 ];
+
+/** Список через запятую из поля ввода. */
+const commaList = (text) => [...new Set(String(text).split(/[,;\n]/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean))];
 
 async function commitCatalog(result) {
   catalog.message = result.ok ? catalog.message : storeMessage(result);
@@ -1994,7 +2255,24 @@ function refRow(ref, { confirmText = t('Удалить из списка?'), rem
       ? h('label', { class: 'check hidepublic', title: t('Нет согласия на показ: на панелях в аудиториях человека не будет в грейде и поздравлениях') },
         h('input', { id: 'c-hide', type: 'checkbox', checked: ref.hidePublic === true }), t('Не показывать на панелях'))
       : null;
-    return h('li', { class: 'refrow editing' }, input, move, unit, limit, category, birthday, hide,
+    const aliases = ref.kind === 'room'
+      ? h('input', { id: 'c-aliases', value: (ref.aliases ?? []).join(', '), placeholder: t('Другие написания через запятую'), autocomplete: 'off', 'aria-label': t('Другие написания'), title: t('Как аудитория может быть записана в расписании, например «216 ауд.»') })
+      : null;
+    const outside = ref.kind === 'room'
+      ? h('label', { class: 'check', title: t('Место вне колледжа: не проверяется на занятость') },
+        h('input', { id: 'c-outside', type: 'checkbox', checked: ref.outside === true }), t('Вне колледжа'))
+      : null;
+    // Панели в аудитории: устройства, которые видны в сети. Панель, уже стоящая в другой аудитории, переедет сюда.
+    const devices = [...state.deviceNames].filter(([id]) => id !== state.settings.deviceId || state.settings.edition === 'client' || (ref.panels ?? []).includes(id));
+    const panels = ref.kind === 'room' && devices.length
+      ? h('fieldset', { class: 'roompanels' }, h('legend', {}, t('Панели в этой аудитории')),
+        devices.map(([id, name]) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', value: id, checked: (ref.panels ?? []).includes(id) }), name)))
+      : null;
+    const rooms = ref.kind === 'discipline'
+      ? h('input', { id: 'c-rooms', value: (ref.rooms ?? []).join(', '), list: 'c-roomnames', placeholder: t('Аудитории через запятую, пусто — любая'), autocomplete: 'off', 'aria-label': t('Разрешённые аудитории') })
+      : null;
+    return h('li', { class: 'refrow editing' }, input, move, unit, limit, category, birthday, hide, aliases, outside, rooms, panels,
       h('button', {
         type: 'button',
         class: 'primary',
@@ -2003,9 +2281,16 @@ function refRow(ref, { confirmText = t('Удалить из списка?'), rem
           if (!name) return;
           catalog.message = '';
           await commitCatalog(await api.saveRefs([{
-            ref: { ...ref, name, ...(move ? { groupId: move.value } : {}), ...(limit ? { quantity: parseQuantity(limit.value) } : {}), ...(category ? { category: category.value.trim() } : {}), ...(birthday ? { birthday: birthday.value } : {}), ...(hide ? { hidePublic: hide.querySelector('input').checked } : {}), ...(unit ? { unit: unit.value } : {}) },
+            ref: { ...ref, name, ...(move ? { groupId: move.value } : {}), ...(limit ? { quantity: parseQuantity(limit.value) } : {}), ...(category ? { category: category.value.trim() } : {}), ...(birthday ? { birthday: birthday.value } : {}), ...(hide ? { hidePublic: hide.querySelector('input').checked } : {}), ...(unit ? { unit: unit.value } : {}), ...(aliases ? { aliases: commaList(aliases.value), outside: outside.querySelector('input').checked } : {}), ...(panels ? { panels: [...panels.querySelectorAll('input:checked')].map((box) => box.value) } : {}), ...(rooms ? { rooms: commaList(rooms.value) } : {}) },
             base: ref.updatedAt,
           }]));
+          // Отмеченная здесь панель убирается из прежней аудитории.
+          if (panels) {
+            for (const box of panels.querySelectorAll('input:checked')) {
+              if (!(ref.panels ?? []).includes(box.value)) await api.bindRoom(ref.id, box.value);
+            }
+            await commitCatalog({ ok: true });
+          }
         },
       }, t('Сохранить')),
       h('button', { type: 'button', class: 'plain', onclick: () => { catalog.editing = null; drawCatalog(); } }, t('Отмена')));
@@ -2045,6 +2330,7 @@ function groupsPane() {
   if (!groups.some((g) => g.id === catalog.groupId)) catalog.groupId = groups[0]?.id ?? null;
   const current = groups.find((g) => g.id === catalog.groupId);
   const members = students.filter((s) => s.groupId === catalog.groupId);
+  const away = allStudents().filter((s) => s.status && s.groupId === catalog.groupId);
   const count = (group) => groupMembers(group, groups, students).length;
   const subgroups = groups.filter((group) => current && parentGroup(group, groups)?.id === current.id);
 
@@ -2054,7 +2340,7 @@ function groupsPane() {
       addForm('c-add-group', t('Название группы'), (text) => addRefs(text, 'group', groups)),
       refList(groups.map((group) => refRow(group, {
         confirmText: t('Удалить группу и студентов: {0}?', [count(group)]),
-        removals: () => [group, ...students.filter((s) => s.groupId === group.id)],
+        removals: () => [group, ...allStudents().filter((s) => s.groupId === group.id)],
         open: () => { catalog.groupId = group.id; catalog.message = ''; drawCatalog(); },
         active: group.id === catalog.groupId,
         detail: tp('students', count(group)),
@@ -2067,8 +2353,12 @@ function groupsPane() {
           addForm('c-add-student', t('Фамилия и имя, можно с датой рождения, или столбцы из таблицы'),
             (text) => addRefs(text, 'student', members, { groupId: current.id })),
           h('p', { class: 'help' }, t('Дату рождения можно вставить вторым столбцом из Excel: тем, кто уже в списке, она допишется. В день рождения бегущая строка поздравит, возраст нигде не показывается.')),
-          refList(members.map((student) => refRow(student, {
+          refList(members.map((student) => (catalog.changing === student.id ? studentChangeRow(student) : refRow(student, {
             extra: [h('button', {
+              type: 'button',
+              class: 'plain movestudent',
+              onclick: () => { catalog.changing = student.id; catalog.editing = null; catalog.confirming = null; drawCatalog(); },
+            }, t('Перевод')), h('button', {
               type: 'button',
               class: 'plain fileopen',
               onclick: () => openStudentFile(student.id),
@@ -2085,7 +2375,13 @@ function groupsPane() {
                 await commitCatalog(await api.saveRefs([{ ref: { ...student, ownCamera: !student.ownCamera }, base: student.updatedAt }]));
               },
             }, t('Своя камера'))],
-          })), t('В группе пока нет студентов.')),
+          }))), t('В группе пока нет студентов.')),
+          away.length > 0 && h('h4', { class: 'awayhead' }, t('Академ и отчисленные: {0}', [away.length])),
+          away.length > 0 && refList(away.map((student) => (catalog.changing === student.id ? studentChangeRow(student) : refRow(student, {
+            detail: statusText(student),
+            extra: [h('button', { type: 'button', class: 'plain movestudent', onclick: () => { catalog.changing = student.id; catalog.editing = null; catalog.confirming = null; drawCatalog(); } }, student.status === 'leave' ? t('Вернуть или отчислить') : t('Вернуть')),
+              h('button', { type: 'button', class: 'plain fileopen', onclick: () => openStudentFile(student.id) }, t('Личное дело'))],
+          }))), ''),
         ]
         : h('p', { class: 'help' }, t('Сначала добавьте группу.'))));
 }
@@ -2106,6 +2402,33 @@ function teacherPane() {
     refList(items.map((item) => refRow(item, {
       detail: [units.get(item.unit) ?? (units.size ? t('Без ПЦК') : ''), item.birthday && t('🎂 {0}', [fmt(item.birthday, { day: 'numeric', month: 'long' })])].filter(Boolean).join(' · ') || null,
     })), t('Добавьте преподавателей, чтобы выбирать ответственных.')));
+}
+
+/** Аудитории: другие написания, место вне колледжа и панели, которые в них стоят. */
+function roomPane() {
+  const items = refsOf('room');
+  return h('section', {},
+    addForm('c-add-room', t('Номер или название, можно списком'), (text) => addRefs(text, 'room', items)),
+    h('p', { class: 'help' }, t('Аудитории добавляются сами при загрузке расписания. Отметьте, какая панель где стоит: панель покажет пары своей аудитории. Места вне колледжа (стадион, музей) не проверяются на занятость.')),
+    refList(items.map((item) => refRow(item, {
+      detail: [
+        item.outside && t('вне колледжа'),
+        item.aliases?.length && t('также: {0}', [item.aliases.join(', ')]),
+        item.panels?.length && t('панели: {0}', [item.panels.map(deviceName).join(', ')]),
+      ].filter(Boolean).join(' · ') || null,
+    })), t('Аудиторий пока нет. Загрузите расписание или добавьте их здесь.')));
+}
+
+/** Дисциплины: в каких аудиториях они могут проходить. */
+function disciplinePane() {
+  const items = refsOf('discipline');
+  return h('section', {},
+    h('datalist', { id: 'c-roomnames' }, refsOf('room').map((room) => h('option', { value: room.name }))),
+    addForm('c-add-discipline', t('Название дисциплины, можно списком'), (text) => addRefs(text, 'discipline', items)),
+    h('p', { class: 'help' }, t('Если дисциплина может идти только в определённых аудиториях, нажмите «Изменить» и перечислите их. Программа предупредит, когда пара стоит в другой аудитории.')),
+    refList(items.map((item) => refRow(item, {
+      detail: item.rooms?.length ? t('только: {0}', [item.rooms.join(', ')]) : t('в любой аудитории'),
+    })), t('Дисциплин пока нет. Они появятся после загрузки расписания.')));
 }
 
 /** Названия групп техники для подсказки: известные и свои. */
@@ -2195,7 +2518,11 @@ function drawCatalog({ fromTop = false } = {}) {
             simplePane('unit', t('Например: ПЦК информационных технологий'), t('Добавьте ПЦК, чтобы закрепить за ними преподавателей.')),
             h('p', { class: 'help' }, t('Преподавателя закрепляют за ПЦК на вкладке «Преподаватели». Пары и планы события относятся к ПЦК ответственного преподавателя. Когда в настройках включено разделение по ПЦК, компьютеры одной ПЦК не получают данных другой.')),
           ]
-          : teacherPane();
+          : catalog.tab === 'room'
+            ? roomPane()
+            : catalog.tab === 'discipline'
+              ? disciplinePane()
+              : teacherPane();
   dialog.replaceChildren(
     h('div', { class: 'sheethead' }, h('h2', {}, t('Справочники')), closeButton(dialog)),
     h('div', { class: 'tabs', role: 'group', 'aria-label': t('Раздел справочников') }, CATALOG_TABS.map(([tab, label]) =>
@@ -2390,7 +2717,7 @@ const canManage = () => !isClient();
 
 /** Клиент на панели не показывает разделы преподавателя. Запрет проверяется и в основном процессе. */
 function applyEdition() {
-  for (const id of ['open-catalog', 'open-reports', 'notices-open', 'open-journal', 'open-chronicle', 'open-devreport']) $(id).hidden = isClient();
+  for (const id of ['open-catalog', 'open-reports', 'notices-open', 'open-journal', 'open-chronicle', 'open-devreport', 'open-schedule', 'open-teacherreport', 'open-myreport']) $(id).hidden = isClient();
 }
 
 /* Отметки на паре */
@@ -3235,656 +3562,7 @@ function openReports() {
   dialog.showModal();
 }
 
-/* Студия группы */
-// Поле сверху под углом, как в стратегии. Персонажи — студенты группы: внешность и роль собирают сами,
-// работают над реальными задачами (несданными работами), без задачи ждут на скамейке. Атмосфера студии —
-// посещаемость группы (то, что раньше было здоровьем питомца). Гонорар — баллы грейда группы.
-
-const PET_KEY = 'pet-group';
-
-function savedPetGroup() {
-  try {
-    return localStorage.getItem(PET_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function rememberPetGroup(id) {
-  try {
-    localStorage.setItem(PET_KEY, id);
-  } catch { /* выбор просто не запомнится */ }
-}
-
-/** У подгрупп нет своей студии: она общая для всей группы. */
-const petGroups = () => refsOf('group').filter((group) => !parentGroup(group, refsOf('group')));
-
-function currentPetGroup() {
-  const groups = petGroups();
-  return groups.find((group) => group.id === savedPetGroup()) ?? groups[0] ?? null;
-}
-
-function petOf(group) {
-  const clock = now();
-  return petStatus({
-    group,
-    groups: refsOf('group'),
-    students: refsOf('student'),
-    events: state.allEvents,
-    attendance: state.attendance,
-    nowISO: clock.iso,
-    nowTime: clock.time,
-  });
-}
-
 const shortDay = (iso) => fmt(iso, { day: 'numeric', month: 'long' });
-
-function atmosphereText(pet) {
-  if (pet.mood === 'dead') return t('Студия замерла: посещаемость группы упала до нуля.');
-  return {
-    play: t('Атмосфера отличная: все на месте, работа кипит.'),
-    fine: t('Атмосфера рабочая.'),
-    sad: t('Атмосфера падает: студенты стали опаздывать и пропускать.'),
-    sick: t('Атмосфера тяжёлая: без посещений студия замрёт.'),
-  }[pet.mood];
-}
-
-/** Остановки студии из-за посещаемости: прежние и нынешняя. */
-function deathsOf(group) {
-  const pet = petOf(group);
-  const current = pet.diedOn ? [{ name: group.petName ?? '', bornOn: pet.bornOn, diedOn: pet.diedOn, pairs: pet.counted }] : [];
-  return [...(group.petDeaths ?? []), ...current];
-}
-
-/** График атмосферы по парам. Одна линия, подробности при наведении и касании. */
-function healthChart(pet) {
-  if (!pet.timeline.length) return null;
-  const levels = pet.timeline.map((point) => point.health);
-  const summary = h('p', { class: 'help' }, t('Студия с {0}. Учтено пар: {1}. Атмосфера от {2} до {3}', [shortDay(pet.bornOn), pet.counted, Math.min(...levels), Math.max(...levels)]));
-  if (pet.timeline.length < 2) return h('section', { class: 'petsection' }, h('h3', {}, t('Атмосфера по парам')), summary);
-  const points = pet.timeline.slice(-30);
-  const width = 400;
-  const height = 130;
-  const left = 30;
-  const top = 8;
-  const plot = height - top - 8;
-  const ns = 'http://www.w3.org/2000/svg';
-  const make = (tag, attrs) => {
-    const node = document.createElementNS(ns, tag);
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-    return node;
-  };
-  const x = (i) => left + (i / (points.length - 1)) * (width - left - 10);
-  const y = (health) => top + (1 - health / 100) * plot;
-  const svg = make('svg', { viewBox: `0 0 ${width} ${height}`, class: 'healthchart', role: 'img', 'aria-label': t('Атмосфера по парам') });
-  for (const level of [0, 50, 100]) {
-    svg.append(make('line', { x1: left, x2: width - 10, y1: y(level), y2: y(level), class: 'grid' }));
-    const label = make('text', { x: left - 6, y: y(level) + 3.5, class: 'axis' });
-    label.textContent = String(level);
-    svg.append(label);
-  }
-  svg.append(make('polyline', { class: 'healthline', points: points.map((p, i) => `${x(i)},${y(p.health)}`).join(' ') }));
-  const end = points.at(-1);
-  const marker = make('circle', { class: 'healthdot', cx: x(points.length - 1), cy: y(end.health), r: 4.5 });
-  svg.append(marker);
-  const caption = h('p', { class: 'help healthcaption' });
-  const describe = (p) => t('{0}, {1}: атмосфера {2}', [shortDay(p.date), p.title, p.health]);
-  caption.textContent = describe(end);
-  const step = (width - left - 10) / (points.length - 1);
-  points.forEach((p, i) => {
-    const target = make('rect', { x: x(i) - step / 2, y: 0, width: step, height, class: 'healthhit' });
-    const show = () => {
-      caption.textContent = describe(p);
-      marker.setAttribute('cx', x(i));
-      marker.setAttribute('cy', y(p.health));
-    };
-    target.addEventListener('pointerenter', show);
-    target.addEventListener('pointerdown', show);
-    svg.append(target);
-  });
-  return h('section', { class: 'petsection' }, h('h3', {}, t('Атмосфера по парам')), svg, caption, summary);
-}
-
-/** Значок студии на кнопке внизу экрана: камера. */
-function studioIcon() {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', 'studioicon');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', 'M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zm8 3.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z');
-  path.setAttribute('fill', 'currentColor');
-  svg.append(path);
-  return svg;
-}
-
-let petButtonKey = '';
-
-/** Кнопка внизу экрана. Перерисовывается только при смене группы или атмосферы. */
-function refreshPet() {
-  const button = $('studio-open');
-  const group = currentPetGroup();
-  button.hidden = !group;
-  refreshTicker();
-  if (!group) return;
-  const pet = petOf(group);
-  const key = `${group.id}:${group.name}:${pet.mood}`;
-  if (key !== petButtonKey) {
-    petButtonKey = key;
-    button.setAttribute('aria-label', t('Студия группы {0}', [group.name]));
-    button.dataset.mood = pet.mood;
-    button.replaceChildren(studioIcon(), h('span', {}, t('Студия {0}', [group.name])));
-  }
-  // Окно студии перерисовывается при обновлении данных, только если в студии что-то изменилось:
-  // иначе пересборка поля сбивала бы нажатия мышью и анимацию.
-  if ($('studio').open && !studioView.dragging) drawStudio({ quiet: true });
-}
-
-/** Что выбрано в окне студии. Задачу и отдых студент выбирает на этой панели; запись не нужна. */
-const studioView = { groupId: '', sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {}, spot: {}, moved: false, dragging: null, key: '' };
-
-function studioData(group) {
-  const clock = now();
-  const at = moment();
-  const members = studioMembers(group, refsOf('group'), refsOf('student'));
-  const here = presentToday({ members, events: state.allEvents, attendance: state.attendance, nowISO: clock.iso, nowTime: clock.time });
-  const grades = new Map(currentGrades().map((row) => [nameKey(row.name), row]));
-  const pet = petOf(group);
-  const people = members.map((student) => ({
-    id: student.id,
-    name: student.name,
-    nick: nickOf(student),
-    look: lookOf(student),
-    tasks: studentTasks(student.name, state.allEvents, at),
-    grade: grades.get(nameKey(student.name)),
-    here: here.has(nameKey(student.name)),
-  }));
-  // Замершая студия: все ждут на скамейке.
-  const rest = pet.mood === 'dead' ? Object.fromEntries(people.map((person) => [person.name, true])) : studioView.rest;
-  // Роль — из справочника ролей в событии текущей задачи; без дела роли нет.
-  const cast = placeCast({ people: people.filter((person) => person.here), group, choice: studioView.choice, rest, spots: pet.mood === 'dead' ? {} : studioView.spot })
-    .map((person) => {
-      const role = taskRole(person, state.allEvents);
-      return { ...person, role: role.kind, roleText: role.text };
-    });
-  for (const person of people) {
-    const placed = cast.find((item) => item.name === person.name);
-    Object.assign(person, { role: placed?.role ?? '', roleText: placed?.roleText ?? '' });
-  }
-  const earned = people.reduce((sum, person) => sum + Math.max(0, person.grade?.points ?? 0), 0);
-  return {
-    people, cast, pet, earned,
-    balance: earned - spentOf(group),
-    rep: reputation({ members, events: state.allEvents, nowISO: clock.iso, moment: at }),
-    level: studioLevel(group),
-  };
-}
-
-const STATION_NAMES = {
-  camera: () => t('у камеры'), light: () => t('у света'), pc: () => t('за компьютером'), desk: () => t('за партой'), mirror: () => t('у зеркала'),
-  panel: () => t('у панели'), board: () => t('у доски заказов'), mic: () => t('у микрофона'), cyc: () => t('у циклорамы'), bench: () => t('на скамейке ожидания'),
-  walk: () => t('стоит, куда отправили'),
-};
-const ZONE_NAMES = { cyc: () => t('ЦИКЛОРАМА'), sound: () => t('ЗВУК'), pc: () => t('МОНТАЖНАЯ'), mirror: () => t('ГРИМЁРКА'), desk: () => t('КЛАСС'), bench: () => t('ОЖИДАНИЕ') };
-
-/** Подпись ждущего: в телефоне или спит. */
-const idleText = (person) => (person.idle === 'sleep' ? t('{0} спит', [person.name]) : t('{0} в телефоне', [person.name]));
-
-function placeText(person) {
-  if (!person) return t('сегодня не в студии');
-  if (person.at !== 'bench') return person.note === 'noGear' ? t('за партой: нет оборудования для задачи') : STATION_NAMES[person.at]();
-  if (person.note === 'busy') return t('ждёт: место занято');
-  return person.idle === 'sleep' ? t('ждёт задачу, спит') : t('ждёт задачу, сидит в телефоне');
-}
-
-const taskMeta = (task) => [t(workKindName(task.kind)), task.late ? t('просрочено: срок был {0}', [momentText(task.due)]) : t('до {0}', [momentText(task.due)]), task.rework ? t('на доработке') : '', task.team ? t('командная') : '', STATION_NAMES[task.station]()].filter(Boolean).join(', ');
-
-/** Видимая часть поля: приближение и сдвиг. */
-function studioViewBox() {
-  const width = 480 / studioView.zoom;
-  const height = 270 / studioView.zoom;
-  const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
-  studioView.cx = clamp(studioView.cx, width / 2, 480 - width / 2);
-  studioView.cy = clamp(studioView.cy, height / 2, 270 - height / 2);
-  return `${(studioView.cx - width / 2).toFixed(1)} ${(studioView.cy - height / 2).toFixed(1)} ${width.toFixed(1)} ${height.toFixed(1)}`;
-}
-
-/** Поле двигается пальцем или мышью. Нажатие после сдвига не выбирает персонажа. */
-function panStudio(svg) {
-  svg.addEventListener('pointerdown', (event) => {
-    studioView.moved = false;
-    studioView.dragging = { x: event.clientX, y: event.clientY, cx: studioView.cx, cy: studioView.cy, width: svg.getBoundingClientRect().width };
-  });
-  svg.addEventListener('pointermove', (event) => {
-    const drag = studioView.dragging;
-    if (!drag) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 6) studioView.moved = true;
-    if (!studioView.moved) return;
-    const scale = 480 / studioView.zoom / drag.width;
-    studioView.cx = drag.cx - dx * scale;
-    studioView.cy = drag.cy - dy * scale;
-    svg.setAttribute('viewBox', studioViewBox());
-  });
-  const stop = () => { studioView.dragging = null; };
-  svg.addEventListener('pointerup', stop);
-  svg.addEventListener('pointerleave', stop);
-  svg.addEventListener('pointercancel', stop);
-}
-
-/** Выбор персонажа. На поле нажатие после сдвига поля не считается выбором; в ленте команды — всегда выбор. */
-function pickStudent(name, cast, fromField = true) {
-  if (fromField && studioView.moved) return;
-  studioView.moved = false;
-  studioView.sel = studioView.sel === name ? '' : name;
-  const person = cast.find((item) => item.name === name);
-  if (studioView.sel && person) {
-    const point = personPoint(person.slot);
-    studioView.zoom = Math.max(studioView.zoom, 1.7);
-    studioView.cx = point.x;
-    studioView.cy = point.y;
-  }
-  drawStudio();
-}
-
-/**
- * Перенос старых положений персонажей на новую сцену: персонаж идёт на новое место шагом,
- * со скоростью по расстоянию, и смотрит туда, куда идёт.
- */
-function carryPositions(oldSvg, newSvg) {
-  if (!oldSvg) return;
-  const before = new Map();
-  for (const node of oldSvg.querySelectorAll('[data-person]')) before.set(`${node.tagName}:${node.dataset.person}`, node.style.transform);
-  const point = (value) => (/translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(value ?? '') ?? []).slice(1).map(Number);
-  const moved = [];
-  for (const node of newSvg.querySelectorAll('[data-person]')) {
-    const old = before.get(`${node.tagName}:${node.dataset.person}`);
-    if (old && old !== node.style.transform) {
-      const [x0, y0] = point(old);
-      const [x1, y1] = point(node.style.transform);
-      const distance = Number.isFinite(x0) && Number.isFinite(x1) ? Math.hypot(x1 - x0, y1 - y0) : 0;
-      const seconds = Math.min(Math.max(distance / 45, 0.5), 3.5);
-      node.style.transitionDuration = `${seconds.toFixed(2)}s`;
-      node.classList.add('stwalking');
-      if (x1 < x0) node.classList.add('stleft');
-      setTimeout(() => node.classList.remove('stwalking', 'stleft'), seconds * 1000);
-      moved.push([node, node.style.transform]);
-      node.style.transform = old;
-    }
-  }
-  if (!moved.length) return;
-  requestAnimationFrame(() => requestAnimationFrame(() => { for (const [node, value] of moved) node.style.transform = value; }));
-}
-
-/** Приказ выбранному персонажу: нажатие на поле или стрелки на клавиатуре. */
-function commandStudent(name, data, x, y, marker = null) {
-  const person = data.cast.find((item) => item.name === name);
-  if (!person) {
-    toast(t('{0} сегодня не в студии', [name]));
-    return;
-  }
-  if (data.pet.mood === 'dead') {
-    toast(t('Студия замерла: сначала её нужно запустить заново.'));
-    return;
-  }
-  const order = commandAt(person, x, y, currentPetGroup());
-  delete studioView.rest[name];
-  delete studioView.spot[name];
-  if (order.kind === 'rest') studioView.rest[name] = true;
-  if (order.kind === 'task') studioView.choice[name] = order.taskId;
-  if (order.kind === 'walk') studioView.spot[name] = order.point;
-  drawStudio();
-  if (marker) {
-    const svg = $('studio').querySelector('.stscene');
-    const ring = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
-    for (const [key, value] of Object.entries({ cx: marker.x, cy: marker.y, rx: 6, ry: 3, class: 'stdest' })) ring.setAttribute(key, value);
-    svg?.querySelector('.stzones')?.before(ring);
-    setTimeout(() => ring.remove(), 1200);
-  }
-}
-
-/** Грейд студента значком: звание и баллы. */
-function gradeChip(grade) {
-  if (!grade) return null;
-  const level = GRADE_LEVELS.findIndex((item) => item.name === grade.level);
-  return h('span', { class: `gradebadge level-${level} studiograde`, title: t('Грейд: {0}, баллов: {1}', [gradeName(grade.level), grade.points]) }, `${gradeName(grade.level)} · ${grade.points}`);
-}
-
-function studioCard(person, data, group) {
-  const where = data.cast.find((item) => item.name === person.name);
-  const close = () => { studioView.sel = ''; drawStudio(); };
-  return h('div', { class: 'studiocard', role: 'region', 'aria-label': person.name },
-    h('div', { class: 'cardhead' },
-      h('div', {},
-        h('strong', {}, person.nick),
-        h('span', { class: 'help' }, person.name),
-        h('span', { class: 'help' }, person.roleText ? t('Роль: {0}, {1}', [person.roleText, placeText(where)]) : placeText(where)),
-        gradeChip(person.grade)),
-      h('button', { type: 'button', class: 'closebutton', 'aria-label': t('Закрыть'), onclick: close }, '×')),
-    h('p', { class: 'help studiocommand' }, t('Нажмите на место на поле — персонаж пойдёт туда. Стрелки на клавиатуре тоже двигают его.')),
-    h('strong', {}, t('Текущие задачи')),
-    person.tasks.length
-      ? person.tasks.map((task) => h('button', {
-        type: 'button',
-        class: `studiotask${task.late ? ' late' : ''}`,
-        'aria-pressed': String(where?.task?.id === task.id),
-        disabled: !where || data.pet.mood === 'dead',
-        onclick: () => {
-          studioView.choice[person.name] = task.id;
-          delete studioView.rest[person.name];
-          delete studioView.spot[person.name];
-          drawStudio();
-        },
-      }, h('span', {}, task.title === task.event ? task.title : t('{0} — {1}', [task.title, task.event])), h('small', {}, taskMeta(task))))
-      : h('p', { class: 'help' }, t('Задач нет. Персонаж ждёт на скамейке: сидит в телефоне или спит. Задачи появятся, когда преподаватель выдаст работу.')),
-    h('div', { class: 'studiotools' },
-      where && where.at !== 'bench' && h('button', {
-        type: 'button',
-        onclick: () => {
-          studioView.rest[person.name] = true;
-          delete studioView.spot[person.name];
-          drawStudio();
-        },
-      }, t('Отдохнуть')),
-      h('button', { type: 'button', id: 'studio-look', onclick: () => openAvatar(person.id) }, t('Внешность'))));
-}
-
-function studioShop(group, data) {
-  return h('section', { class: 'studioshop' },
-    h('h3', {}, t('Оборудование')),
-    h('ul', { class: 'studiolist' }, STUDIO_ITEMS.map((item) => {
-      const stateNow = buyState(item, group, data.balance);
-      return h('li', { 'data-item': item.id },
-        h('div', {}, h('strong', {}, t(item.name)), h('small', {}, stateNow === 'locked' ? t('откроется на уровне {0}', [item.level]) : t(item.note))),
-        stateNow === 'owned'
-          ? h('span', { class: 'have' }, t('есть'))
-          : h('button', {
-            type: 'button',
-            class: 'price',
-            disabled: stateNow !== 'ok',
-            title: stateNow === 'poor' ? t('Не хватает гонорара') : '',
-            onclick: async () => {
-              const result = await api.buyStudio(group.id, item.id);
-              if (!result.ok) {
-                toast(t('Не удалось купить. Попробуйте ещё раз.'));
-                return;
-              }
-              toast(t('Куплено: {0}', [t(item.name)]));
-              await loadDirectory();
-              drawStudio();
-            },
-          }, String(item.price)));
-    })),
-    h('p', { class: 'help' }, t('Гонорар — сумма баллов грейда студентов группы: пары, сданные в срок работы, мероприятия. Покупки вычитаются из него.')));
-}
-
-/** Доска заказов: задачи всех студентов группы, общие работы — одной строкой. */
-function studioOrders(data) {
-  const orders = new Map();
-  for (const person of data.people) {
-    for (const task of person.tasks) {
-      if (!orders.has(task.id)) orders.set(task.id, { ...task, who: [] });
-      orders.get(task.id).who.push(person.name);
-    }
-  }
-  const list = [...orders.values()].sort((a, b) => a.due.localeCompare(b.due)).slice(0, 12);
-  return h('section', {},
-    h('h3', {}, t('Доска заказов: {0}', [orders.size])),
-    list.length
-      ? h('ul', { class: 'studiolist' }, list.map((order) => h('li', { class: order.late ? 'late' : '' },
-        h('div', {},
-          h('strong', {}, order.title === order.event ? order.title : t('{0} — {1}', [order.title, order.event])),
-          h('small', {}, `${order.who.join(', ')}; ${order.late ? t('просрочено') : t('до {0}', [momentText(order.due)])}`)))))
-      : h('p', { class: 'help' }, t('Заказов нет: все работы сданы. Новые появятся с заданиями и мероприятиями.')));
-}
-
-function drawStudio({ quiet = false } = {}) {
-  const dialog = $('studio');
-  const groups = petGroups();
-  const group = currentPetGroup();
-  if (!group) {
-    dialog.close();
-    return;
-  }
-  if (studioView.groupId !== group.id) Object.assign(studioView, { groupId: group.id, sel: '', zoom: 1, cx: 240, cy: 135, choice: {}, rest: {}, spot: {} });
-  const data = studioData(group);
-  // Всё, что видно в окне: если не изменилось, при фоновом обновлении окно не трогаем.
-  const key = JSON.stringify([
-    group.id, group.name, group.studioBought, groups.map((item) => item.id), studioView.sel, canManage(),
-    data.cast.map((person) => [person.name, person.at, person.slot, person.task?.id, person.idle, person.note, person.look, person.role, person.roleText]),
-    data.people.map((person) => [person.name, person.here, person.look, person.role, person.grade?.points, person.tasks.map((task) => [task.id, task.due, task.late, task.rework])]),
-    data.balance, data.rep, data.pet.mood, data.pet.health, data.pet.timeline.length, data.level,
-  ]);
-  if (quiet && key === studioView.key && dialog.querySelector('.stscene')) return;
-  studioView.key = key;
-  const oldSvg = dialog.querySelector('.stscene');
-  const svg = studioScene({
-    group,
-    cast: data.cast,
-    selected: studioView.sel,
-    onPick: (name) => pickStudent(name, data.cast),
-    labels: { idle: idleText, zone: (id) => ZONE_NAMES[id](), person: (person) => `${person.name}, ${placeText(person)}` },
-  });
-  svg.setAttribute('aria-label', t('Студия группы {0}: поле можно двигать и приближать, нажмите на персонажа, чтобы увидеть его задачи', [group.name]));
-  svg.setAttribute('viewBox', studioViewBox());
-  panStudio(svg);
-  carryPositions(oldSvg, svg);
-  // Прямое управление: выбран персонаж — нажатие на поле отправляет его туда.
-  svg.addEventListener('click', (event) => {
-    if (studioView.moved || !studioView.sel) return;
-    const matrix = svg.getScreenCTM();
-    if (!matrix) return;
-    const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    const { x, y } = floorPoint(local.x, local.y);
-    commandStudent(studioView.sel, data, x, y, { x: local.x.toFixed(1), y: local.y.toFixed(1) });
-  });
-  // Стрелки двигают выбранного персонажа по полю на клетку.
-  dialog.onkeydown = (event) => {
-    const step = { ArrowUp: [-1, -1], ArrowDown: [1, 1], ArrowLeft: [-1, 1], ArrowRight: [1, -1] }[event.key];
-    if (!step || !studioView.sel || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
-    const person = data.cast.find((item) => item.name === studioView.sel);
-    if (!person) return;
-    event.preventDefault();
-    const [sx, sy] = studioView.spot[person.name] ?? person.slot;
-    commandStudent(person.name, data, sx + step[0] * 0.8, sy + step[1] * 0.8);
-  };
-  const zoom = (factor) => () => {
-    studioView.zoom = Math.min(Math.max(studioView.zoom * factor, 1), 3);
-    svg.setAttribute('viewBox', studioViewBox());
-  };
-  const selected = data.people.find((person) => person.name === studioView.sel);
-  const stage = h('div', { class: 'studiostage' },
-    svg,
-    h('div', { class: 'studiozoom' },
-      h('button', { type: 'button', 'aria-label': t('Приблизить'), onclick: zoom(1.4) }, '+'),
-      h('button', { type: 'button', 'aria-label': t('Отдалить'), onclick: zoom(1 / 1.4) }, '−'),
-      h('button', {
-        type: 'button',
-        'aria-label': t('Вся студия'),
-        onclick: () => {
-          Object.assign(studioView, { zoom: 1, cx: 240, cy: 135 });
-          svg.setAttribute('viewBox', studioViewBox());
-        },
-      }, '⤢')),
-    selected
-      ? studioCard(selected, data, group)
-      : h('p', { class: 'studiohint' }, t('Нажмите на своего персонажа, затем на место на поле — он пойдёт туда. На место своей задачи — возьмётся за работу, к скамейке — отдохнёт. Поле двигается пальцем.')));
-  const team = h('section', {},
-    h('h3', {}, t('Команда: в студии {0} из {1}', [data.cast.length, data.people.length])),
-    h('div', { class: 'studioteam' }, data.people.map((person) => {
-      const where = data.cast.find((item) => item.name === person.name);
-      return h('button', {
-        type: 'button',
-        class: where ? '' : 'away',
-        'data-student': person.name,
-        title: person.name,
-        'aria-pressed': String(person.name === studioView.sel),
-        onclick: () => pickStudent(person.name, data.cast, false),
-      }, avatarSvg(person.look, person.role),
-      h('span', {}, h('strong', {}, person.nick, gradeChip(person.grade)), h('small', {}, where?.task ? [person.roleText && `${person.roleText}: `, where.task.title] : placeText(where))));
-    })));
-  const top = dialog.querySelector('.sheetbody')?.scrollTop ?? 0;
-  dialog.replaceChildren(
-    h('div', { class: 'sheethead' },
-      h('h2', {}, t('Студия группы {0}', [group.name])),
-      h('button', { type: 'button', class: 'primary', id: 'avatar-open', onclick: () => openAvatar('') }, t('Мой персонаж')),
-      closeButton(dialog)),
-    h('div', { class: 'sheetbody' },
-      groups.length > 1 && h('div', { class: 'targets petgroups', role: 'group', 'aria-label': t('Группа') }, groups.map((item) => h('button', {
-        type: 'button',
-        'aria-pressed': String(item.id === group.id),
-        onclick: () => {
-          rememberPetGroup(item.id);
-          petButtonKey = '';
-          refreshPet();
-          drawStudio();
-        },
-      }, item.name))),
-      h('div', { class: 'studiobody' },
-        h('div', { class: 'studiomain' }, stage, team),
-        h('div', { class: 'studioside' },
-          h('div', { class: 'studiostats' },
-            h('div', { id: 'studio-money' }, h('span', {}, t('Гонорар')), h('strong', { class: 'money' }, String(data.balance)), h('small', {}, t('уровень {0} из 4', [data.level]))),
-            h('div', {}, h('span', {}, t('Репутация')), h('strong', {}, data.rep === null ? '—' : `${String(data.rep).replace('.', ',')} ★`), h('small', {}, t('работы в срок'))),
-            h('div', { id: 'studio-mood' }, h('span', {}, t('Атмосфера')), h('strong', {}, data.pet.mood === 'dead' ? '0' : String(data.pet.health)), h('small', {}, t('посещаемость')))),
-          h('p', { class: 'help petmood' }, atmosphereText(data.pet)),
-          data.pet.mood === 'dead' && canManage() && h('button', {
-            type: 'button',
-            class: 'primary petnew',
-            onclick: async () => {
-              const clock = now();
-              const result = await api.saveRefs([{ ref: { ...group, petName: '', petSince: `${clock.iso}T${clock.time}`, petDeaths: deathsOf(group) }, base: group.updatedAt }]);
-              if (!result.ok) {
-                toast(t('Не удалось сохранить. Попробуйте ещё раз.'));
-                return;
-              }
-              await loadDirectory();
-              drawStudio();
-            },
-          }, t('Запустить студию заново')),
-          studioOrders(data),
-          studioShop(group, data),
-          healthChart(data.pet),
-          h('p', { class: 'help' }, t('Атмосфера держится на посещаемости: пропуски без причины и опоздания её портят, хорошая посещаемость поднимает. Уважительные причины не вредят.'))))),
-  );
-  const body = dialog.querySelector('.sheetbody');
-  if (body) body.scrollTop = top;
-}
-
-/* Конструктор персонажа */
-
-const avatarState = { studentId: '', look: null, tab: 'face' };
-
-function avatarMembers() {
-  const group = currentPetGroup();
-  return group ? studioMembers(group, refsOf('group'), refsOf('student')) : [];
-}
-
-function openAvatar(studentId) {
-  const members = avatarMembers();
-  const student = members.find((item) => item.id === studentId) ?? members[0];
-  if (!student) return;
-  Object.assign(avatarState, { studentId: student.id, look: lookOf(student), nick: nickOf(student), tab: avatarState.tab || 'face' });
-  drawAvatar();
-  if (!$('avatar').open) $('avatar').showModal();
-}
-
-function drawAvatar() {
-  const dialog = $('avatar');
-  const members = avatarMembers();
-  const student = members.find((item) => item.id === avatarState.studentId);
-  if (!student) {
-    dialog.close();
-    return;
-  }
-  const look = avatarState.look;
-  const set = (patch) => {
-    Object.assign(avatarState, patch);
-    drawAvatar();
-  };
-  const tabs = LOOK_TABS.map(([id, name]) => [id, t(name)]);
-  const fields = LOOK_TABS.find(([id]) => id === avatarState.tab)[2].map(([field, label]) => h('fieldset', { class: 'avatarfield' },
-      h('legend', {}, t(label)),
-      h('div', { class: 'options' }, LOOK_OPTIONS[field].map((value) => {
-        const color = value.startsWith('#');
-        const button = h('button', {
-          type: 'button',
-          class: color ? 'swatch' : 'choice',
-          'data-field': field,
-          'data-value': value,
-          'aria-pressed': String(look[field] === value),
-          'aria-label': t(lookLabel(field, value)),
-          title: t(lookLabel(field, value)),
-          onclick: () => set({ look: { ...look, [field]: value } }),
-        }, color ? '' : t(lookLabel(field, value)));
-        if (color) button.style.setProperty('--swatch', value);
-        return button;
-      }))));
-  const failure = h('p', { class: 'message error', role: 'alert' });
-  dialog.replaceChildren(
-    h('div', { class: 'sheethead' }, h('h2', {}, t('Мой персонаж')), closeButton(dialog)),
-    h('div', { class: 'sheetbody' },
-      h('label', { class: 'field' }, h('span', { class: 'label' }, t('Кто вы')),
-        h('select', {
-          id: 'avatar-who',
-          onchange: (event) => {
-            const next = members.find((item) => item.id === event.target.value);
-            if (next) set({ studentId: next.id, look: lookOf(next), nick: nickOf(next) });
-          },
-        }, members.map((item) => h('option', { value: item.id, selected: item.id === student.id }, item.name)))),
-      h('div', { class: 'avatarbody' },
-        h('div', { class: 'avatarpreview' },
-          avatarSvg(look),
-          h('strong', {}, avatarState.nick || student.name),
-          h('small', {}, student.name)),
-          h('label', { class: 'field' }, h('span', { class: 'label' }, t('Ник')),
-            h('input', {
-              id: 'avatar-nick',
-              value: avatarState.nick,
-              maxlength: NICK_MAX,
-              autocomplete: 'off',
-              oninput: (event) => { avatarState.nick = event.target.value; },
-            }),
-            h('span', { class: 'help' }, t('Короткое имя персонажа в студии, до {0} знаков.', [NICK_MAX]))),
-        h('div', {},
-          h('div', { class: 'avatartabs', role: 'tablist' }, tabs.map(([id, name]) => h('button', {
-            type: 'button',
-            role: 'tab',
-            'data-tab': id,
-            'aria-selected': String(avatarState.tab === id),
-            onclick: () => set({ tab: id }),
-          }, name))),
-          fields,
-          h('p', { class: 'help' }, t('Персонажа собирает сам студент. В студии он появляется, когда студент отмечен на парах, и работает над своими задачами.')),
-          h('p', { class: 'help' }, t('Роль в студии выбирать не нужно: это роль из справочника, назначенная студенту в практике, мероприятии или задании, над которым он сейчас работает. Без дела роли нет.')))),
-      failure),
-    h('div', { class: 'sheetfoot' },
-      h('button', {
-        type: 'button',
-        id: 'avatar-random',
-        onclick: () => set({ look: Object.fromEntries(Object.entries(LOOK_OPTIONS).map(([field, options]) => [field, options[Math.floor(Math.random() * options.length)]])) }),
-      }, t('Случайно')),
-      h('div', { class: 'spacer' }),
-      h('button', {
-        type: 'button',
-        class: 'primary',
-        id: 'avatar-save',
-        onclick: async () => {
-          const result = await api.saveCharacter(student.id, avatarState.look, cleanNick(avatarState.nick));
-          if (!result.ok) {
-            failure.textContent = t('Не удалось сохранить. Попробуйте ещё раз.');
-            return;
-          }
-          toast(t('Персонаж сохранён'));
-          await loadDirectory();
-          dialog.close();
-          if ($('studio').open) drawStudio();
-        },
-      }, t('Сохранить'))),
-  );
-}
 
 /* Бегущая строка */
 
@@ -3899,7 +3577,6 @@ const moment = () => {
 let tickerKey = '';
 
 const MAX_DEADLINE_ALERTS = 5;
-const PET_ALERT_COLORS = { dead: 'red', sick: 'red', sad: 'yellow', fine: 'green', play: 'green' };
 
 function deadlineItems() {
   const alerts = deadlineAlerts(state.events, moment());
@@ -3977,7 +3654,8 @@ async function loadSkin() {
 
 /** Включает скин на всём экране: гирлянда под верхней строкой, на Новый год — снег. */
 function applySkin() {
-  const skin = activeSkin(state.skin, now().iso);
+  // В лёгком режиме гирлянды и снега нет: на слабых панелях они тормозят.
+  const skin = isLight() ? null : activeSkin(state.skin, now().iso);
   document.body.dataset.skin = skin?.id ?? '';
   const box = $('garland');
   const width = Math.round(box.parentElement.clientWidth);
@@ -4091,23 +3769,11 @@ function birthdayItems() {
   });
 }
 
-function petItems() {
-  const clock = now();
-  return petGroups().flatMap((group) => {
-    // Только критическое: атмосфера тяжёлая, пока держится, или студия только что замерла.
-    const pet = petOf(group);
-    const change = petChange(pet, clock.iso);
-    const critical = pet.mood === 'sick' || (pet.mood === 'dead' && change?.to === 'dead');
-    if (!critical) return [];
-    const text = pet.mood === 'dead' ? t('Группа {0}: студия замерла — посещаемость упала до нуля', [group.name]) : t('Группа {0}: в студии тяжёлая атмосфера — студенты пропускают и опаздывают', [group.name]);
-    return [{ id: `pet-${group.id}`, color: 'red', name: text }];
-  });
-}
 
 /** Перезапускает строку, только если изменилось содержимое: иначе она бы дёргалась. */
 function refreshTicker() {
   const holiday = holidayGreeting(state.skin, now().iso);
-  const notices = [...(holiday ? [{ id: holiday.id, color: 'birthday', name: t(holiday.text) }] : []), ...birthdayItems(), ...bestGroupItems(), ...activeNotices(refsOf('notice'), moment()), ...deadlineItems(), ...workItems(), ...certificateItems(), ...petItems()];
+  const notices = [...(holiday ? [{ id: holiday.id, color: 'birthday', name: t(holiday.text) }] : []), ...birthdayItems(), ...bestGroupItems(), ...activeNotices(refsOf('notice'), moment()), ...deadlineItems(), ...workItems(), ...certificateItems()];
   const box = $('ticker');
   $('notices-open').hidden = isClient();
   const key = JSON.stringify([notices.map((notice) => [notice.id, notice.name, notice.color]), box.clientWidth]);
@@ -4165,7 +3831,7 @@ function drawNotices() {
     h('div', { class: 'sheethead' }, h('h2', {}, t('Напоминания')), closeButton(dialog)),
     h('div', { class: 'sheetbody' },
       h('p', { class: 'help noticehelp' }, t('Строка показывается внизу экрана на всех устройствах сети. Управлять ею могут только преподаватели.')),
-      h('p', { class: 'help noticehelp' }, t('Сроки сдачи, ожидаемые справки и изменения состояния питомцев попадают в строку сами, здесь их нет.')),
+      h('p', { class: 'help noticehelp' }, t('Сроки сдачи и ожидаемые справки попадают в строку сами, здесь их нет.')),
       h('div', { class: 'field' }, h('label', { for: 'n-text' }, t('Текст')), text),
       h('div', { class: 'field settingnext' }, h('span', { class: 'label' }, t('Цвет')),
         choiceRow(NOTICE_COLORS, color, (id) => { color = id; })),
@@ -4254,6 +3920,9 @@ function deadlineTable(title, events, late = false) {
 
 /* Работы и сдача по студентам */
 
+/** Значение по имени студента без учёта регистра и «ё». */
+const ownOfMap = (map, name) => Object.entries(map ?? {}).find(([who]) => nameKey(who) === nameKey(name))?.[1];
+
 const handInLabel = (status) => ({ done: t('Сдал'), rework: t('На доработке'), missing: t('Не сдал') })[status];
 
 /** Список видов работ по скорости. */
@@ -4339,6 +4008,25 @@ function worksSection(event) {
           canManage()
             ? h('button', { class: 'plain', 'data-handin': work.id, onclick: () => { $('details').close(); openHandIn(event.id, work.id); } }, t('Сдали {0} из {1}', [sum.done, sum.total]))
             : h('span', {}, t('Сдали {0} из {1}', [sum.done, sum.total])),
+          canManage() && sum.sent > 0 && h('span', { class: 'sentmark' }, t('ждут проверки: {0}', [sum.sent])),
+          // На панели студент сам отчитывается о работе, преподаватель потом принимает отчёт.
+          !canManage() && !work.closed && work.assignees.some((name) => ['missing', 'rework'].includes(workStatus(work, name))) && h('button', {
+            class: 'plain', 'data-report': work.id, onclick: () => openPicker({
+              title: t('Кто отчитывается?'),
+              sections: [{ items: work.assignees.filter((name) => ['missing', 'rework'].includes(workStatus(work, name))) }],
+              selected: [],
+              single: true,
+              empty: t('Все уже отчитались.'),
+              done: async (names) => {
+                if (!names[0]) return;
+                const result = await api.reportWork(event.id, work.id, names[0]);
+                if (!result.ok) return toast(storeMessage(result));
+                setEvents([...state.allEvents.filter((x) => x.id !== result.value.id), result.value]);
+                toast(t('Отчёт отправлен: {0}. Баллы начислятся, когда преподаватель примет работу.', [names[0]]));
+                reopen(result.value);
+              },
+            }),
+          }, t('Отчитаться')),
           canManage() && !work.main && h('button', { class: 'plain', 'data-removework': work.id, 'aria-label': t('Убрать работу'), onclick: async () => reopen(await patchEvent(event, { works: (event.works ?? []).filter((item) => item.id !== work.id) })) }, '×')));
     })),
     canManage() && h('div', { class: 'targets' },
@@ -4368,23 +4056,26 @@ function openHandIn(id, workId = 'main') {
         if (status === 'missing') delete handIn[name];
         else handIn[name] = status;
         // Уже сданное сохраняет свой момент сдачи.
-        if (status === 'done') handInAt[name] = work.handIn[name] === 'done' && work.handInAt[name] ? work.handInAt[name] : when;
+        // Срок считается по моменту, когда студент отчитался, а не когда работу приняли.
+        if (status === 'done') handInAt[name] = ['done', 'sent'].includes(work.handIn[name]) && work.handInAt[name] ? work.handInAt[name] : when;
         else delete handInAt[name];
       }
       if (await saveWork(event, work, { handIn, handInAt })) draw();
     };
     // Сначала те, кто ещё не сдал: их куратор ищет глазами.
-    const order = { missing: 0, rework: 1, late: 2, done: 3 };
+    const order = { sent: 0, missing: 1, rework: 2, late: 3, done: 4 };
     const names = [...work.assignees].sort((a, b) => order[workStatus(work, a)] - order[workStatus(work, b)] || a.localeCompare(b, 'ru'));
     const body = h('div', { class: 'sheetbody' },
       h('p', { class: 'help' }, t('{0}. Срок: {1}', [workTitle(event, work), workDueText(work)])),
       h('p', { class: 'help' }, [t(workKindName(work.kind)), t(workSpeedName(workSpeed(work.kind))), work.team ? t('командная: сдача отмечается всей команде') : t('личная')].join(', ')),
       h('p', { class: 'handsum' }, t('Сдали: {0}, на доработке: {1}, не сдали: {2}', [summary.done, summary.rework, summary.missing])),
+      summary.sent > 0 && h('p', { class: 'help sentsum' }, t('Ждут проверки: {0}. Нажмите «Сдал», чтобы принять отчёт и начислить баллы, или «На доработке».', [summary.sent])),
       h('ul', { class: 'handlist' }, names.map((name) => {
         const own = workStatus(work, name);
         const status = workDone(own) ? 'done' : own;
         return h('li', { class: `hand-${status}` },
-          h('span', { class: 'who' }, roleText(event, name), own === 'late' && h('small', { class: 'pastmark' }, t('после срока'))),
+          h('span', { class: 'who' }, roleText(event, name), own === 'late' && h('small', { class: 'pastmark' }, t('после срока')),
+            own === 'sent' && h('small', { class: 'sentmark' }, ownOfMap(work.handInAt, name) > work.due ? t('отчитался после срока, ждёт проверки') : t('отчитался, ждёт проверки'))),
           h('div', { class: 'seg', role: 'group', 'aria-label': name },
             ['done', 'rework', 'missing'].map((option) => h('button', {
               type: 'button',
@@ -4835,6 +4526,130 @@ function drawMisconduct() {
   measures.addEventListener('change', () => $('mc-preview').replaceChildren(misconductSheet()));
 }
 
+/*
+ * Отчёт преподавателя для учебной части: пары по дисциплинам и группам в часах, отмены и замены,
+ * посещаемость, мероприятия и задания, отчёты студентов. Один преподаватель или сводка по всем.
+ */
+const teacherReportState = { teacher: '', period: 'month', from: '', to: '' };
+
+function teacherPeriod(kind) {
+  const today = now().iso;
+  const monthStart = `${today.slice(0, 7)}-01`;
+  if (kind === 'last') {
+    const start = addMonths(monthStart, -1);
+    return { from: start, to: addDays(monthStart, -1) };
+  }
+  if (kind === 'semester') return { from: semesterOf(today).from, to: today };
+  if (kind === 'custom') return { from: teacherReportState.from || monthStart, to: teacherReportState.to || today };
+  return { from: monthStart, to: today };
+}
+
+function teacherSheet() {
+  const clock = now();
+  const { from, to } = teacherPeriod(teacherReportState.period);
+  const long = (iso) => fmt(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+  const typeLabel = (type) => t(typeName(type));
+  const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map((name) => h('th', {}, name)))), h('tbody', {}, rows));
+  const cell = (value) => h('td', {}, String(value));
+  if (!teacherReportState.teacher) {
+    // Сводка по всем преподавателям за период.
+    const names = teacherNames(state.allEvents, refsOf('teacher'), from, to);
+    const reports = names.map((teacher) => teacherReport({ events: state.allEvents, attendance: state.attendance, teacher, from, to, nowISO: clock.iso, nowTime: clock.time }))
+      .filter((report) => report.totals.pairs || report.totals.cancelled || report.totals.activities || report.works.length);
+    return h('article', { class: 'paper teacherpaper' },
+      h('h2', {}, t('Сводка по преподавателям')),
+      h('p', { class: 'docdate' }, t('За период с {0} по {1}', [long(from), long(to)])),
+      reports.length
+        ? table([t('Преподаватель'), t('Пар'), t('Часов'), t('Отменено'), t('Замен'), t('Посещаемость'), t('Мероприятий и заданий'), t('Отчётов принято'), t('Ждут проверки')],
+          reports.map((report) => h('tr', {}, cell(report.teacher), cell(report.totals.pairs), cell(report.totals.hours), cell(report.totals.cancelled), cell(report.totals.changed),
+            cell(report.totals.attendance === null ? '—' : `${report.totals.attendance}%`), cell(report.totals.activities), cell(report.totals.accepted), cell(report.totals.waiting))))
+        : h('p', {}, t('За этот период пар и событий нет.')));
+  }
+  const report = teacherReport({ events: state.allEvents, attendance: state.attendance, teacher: teacherReportState.teacher, from, to, nowISO: clock.iso, nowTime: clock.time });
+  const sum = report.totals;
+  return h('article', { class: 'paper teacherpaper' },
+    h('h2', {}, t('Отчёт преподавателя')),
+    h('p', {}, h('strong', {}, report.teacher)),
+    h('p', { class: 'docdate' }, t('За период с {0} по {1}', [long(from), long(to)])),
+    h('ul', {},
+      h('li', {}, t('Проведено пар: {0}, академических часов: {1}.', [sum.pairs, sum.hours])),
+      h('li', {}, t('Отменено пар: {0}; пар по изменённому расписанию: {1}.', [sum.cancelled, sum.changed])),
+      h('li', {}, sum.attendance === null ? t('Посещаемость: отметок нет.') : t('Посещаемость: {0}% (присутствовали {1}, из них опоздали {2}; без причины отсутствовали {3}; по уважительной причине {4}).', [sum.attendance, sum.present, sum.late, sum.absent, sum.excused])),
+      sum.unmarked > 0 && h('li', {}, t('Не отмечено на парах: {0} отметок.', [sum.unmarked])),
+      h('li', {}, t('Мероприятий, заданий и практик: {0}; отчётов студентов принято: {1}, ждут проверки: {2}.', [sum.activities, sum.accepted, sum.waiting]))),
+    h('h3', {}, t('Пары по дисциплинам и группам')),
+    report.byDiscipline.length
+      ? table([t('Дисциплина'), t('Группа'), t('Пар'), t('Часов'), t('Из них экзаменов'), t('Посещаемость')], report.byDiscipline.map((row) => h('tr', {},
+        cell(row.discipline), cell(row.group || '—'), cell(row.pairs), cell(row.hours), cell(row.exams || ''),
+        cell(row.present + row.absent ? `${Math.round((row.present / (row.present + row.absent)) * 100)}%` : '—'))))
+      : h('p', {}, t('Проведённых пар за период нет.')),
+    report.cancelled.length > 0 && [h('h3', {}, t('Отменённые пары')),
+      table([t('Дата'), t('Время'), t('Дисциплина'), t('Группа'), t('Причина')], report.cancelled.map((item) => h('tr', {}, cell(shortDay(item.date)), cell(item.start), cell(item.title), cell(item.group || '—'), cell(item.reason || '—'))))],
+    report.changed.length > 0 && [h('h3', {}, t('Пары по изменённому расписанию')),
+      table([t('Дата'), t('Время'), t('Дисциплина'), t('Группа'), t('Аудитория')], report.changed.map((item) => h('tr', {}, cell(shortDay(item.date)), cell(item.start), cell(item.title), cell(item.group || '—'), cell(item.place || '—'))))],
+    report.activities.length > 0 && [h('h3', {}, t('Мероприятия, задания и практика')),
+      table([t('Дата'), t('Тип'), t('Название'), t('Участников')], report.activities.map((item) => h('tr', {}, cell(shortDay(item.date)), cell(typeLabel(item.type)), cell(item.title), cell(item.people))))],
+    report.works.length > 0 && [h('h3', {}, t('Отчёты студентов по работам')),
+      table([t('Работа'), t('Срок'), t('Принято'), t('Ждут проверки'), t('На доработке'), t('Не сдано')], report.works.map((work) => h('tr', {}, cell(work.title), cell(stampText(work.due)), cell(work.accepted), cell(work.sent), cell(work.rework), cell(work.missing))))],
+    h('p', { class: 'signature' }, t('Преподаватель ____________ {0}', [report.teacher])));
+}
+
+const teacherFileName = (ext) => {
+  const { from, to } = teacherPeriod(teacherReportState.period);
+  const who = teacherReportState.teacher || t('все преподаватели');
+  return t('Отчёт преподавателя {0} {1}–{2}.{3}', [who, from, to, ext]).replace(/[\\/:*?"<>|]/g, ' ');
+};
+
+async function saveTeacherWord() {
+  const result = await api.savePaperWord(wordBlocks(teacherSheet()), teacherFileName('docx'), t('Сохранить в Word'));
+  if (!result.ok) toast(t('Документ Word не сохранён: нет доступа к выбранной папке.'));
+  else if (result.value) toast(t('Отчёт сохранён в Word и открыт.'));
+}
+
+function openTeacherReport(teacher = '') {
+  Object.assign(teacherReportState, { teacher, period: 'month' });
+  drawTeacherReport();
+  $('teacherreport').showModal();
+}
+
+function drawTeacherReport() {
+  const dialog = $('teacherreport');
+  const range = teacherPeriod('semester');
+  const names = teacherNames(state.allEvents, refsOf('teacher'), range.from, now().iso);
+  const periods = [['month', t('Этот месяц')], ['last', t('Прошлый месяц')], ['semester', t('Семестр')], ['custom', t('Свой период')]];
+  const select = h('select', { id: 'tr-teacher', onchange: () => { teacherReportState.teacher = select.value; drawTeacherReport(); } },
+    h('option', { value: '' }, t('Все преподаватели — сводка')),
+    names.map((name) => h('option', { value: name, selected: personKey(name) === personKey(teacherReportState.teacher) }, name)));
+  const { from, to } = teacherPeriod(teacherReportState.period);
+  const dates = teacherReportState.period === 'custom' && h('div', { class: 'daterow' },
+    h('input', { type: 'date', id: 'tr-from', value: from, 'aria-label': t('С'), onchange: (e) => { teacherReportState.from = e.target.value; drawTeacherReport(); } }),
+    h('input', { type: 'date', id: 'tr-to', value: to, 'aria-label': t('По'), onchange: (e) => { teacherReportState.to = e.target.value; drawTeacherReport(); } }));
+  dialog.replaceChildren(
+    h('div', { class: 'sheethead' }, h('h2', {}, t('Отчёт преподавателя')), closeButton(dialog)),
+    h('div', { class: 'tabs weektools', role: 'group', 'aria-label': t('Период') },
+      periods.map(([id, label]) => h('button', { type: 'button', 'data-period': id, 'aria-pressed': String(teacherReportState.period === id), onclick: () => { teacherReportState.period = id; drawTeacherReport(); } }, label))),
+    h('div', { class: 'sheetbody' },
+      h('label', { class: 'field' }, h('span', { class: 'label' }, t('Преподаватель')), select, dates,
+        h('p', { class: 'help' }, t('Пары берутся из загруженного расписания и событий, где преподаватель указан ответственным.'))),
+      h('div', { class: 'paperview', id: 'tr-preview' }, teacherSheet())),
+    h('div', { class: 'sheetfoot' },
+      printButtons(teacherSheet, () => teacherFileName('pdf')),
+      h('button', { class: 'plain', type: 'button', id: 'tr-word', onclick: saveTeacherWord }, t('Сохранить в Word'))),
+  );
+}
+
+/** «Мой отчёт»: одна кнопка — отчёт за текущий месяц в Word по ФИО этого компьютера. */
+async function myReport() {
+  const name = state.settings?.teacherName;
+  if (!name) {
+    toast(t('Укажите в настройках, чей это компьютер: по ФИО собирается отчёт.'));
+    openSettings();
+    return;
+  }
+  Object.assign(teacherReportState, { teacher: name, period: 'month' });
+  await saveTeacherWord();
+}
+
 /**
  * Лист на бумаге → блоки документа Word: адресат справа, заголовок по центру, текст по ширине
  * с абзацным отступом, список с тире, таблица, подпись с отступом сверху.
@@ -5120,6 +4935,91 @@ async function loadJournal() {
   drawJournal();
 }
 
+/* Загрузка рабочего расписания из файла учебной части */
+
+const conflictName = (kind) => ({ room: t('Аудитория занята'), teacher: t('Преподаватель в двух местах'), 'discipline-room': t('Дисциплина не в своей аудитории') })[kind] ?? kind;
+const lessonLine = (lesson) => [lesson.group, lesson.discipline, lesson.teacher, lesson.room && t('ауд. {0}', [lesson.room])].filter(Boolean).join(' · ');
+const lessonWhen = (lesson) => `${fmt(lesson.date, { weekday: 'short', day: 'numeric', month: 'short' })}, ${lesson.start}–${lesson.end}`;
+
+async function openScheduleImport() {
+  const result = await api.pickSchedule();
+  if (!result.ok) {
+    toast(result.code === 'schedule-format' ? t('Файл не похож на расписание учебной части: {0}', [result.message]) : t('Файл не открылся. Проверьте, что он не открыт в Excel.'));
+    return;
+  }
+  if (!result.value) return;
+  drawScheduleImport(result.value);
+  $('schedule').showModal();
+}
+
+function drawScheduleImport(summary) {
+  const dialog = $('schedule');
+  const { counts, refs } = summary;
+  const failure = h('p', { class: 'error' });
+  const section = (title, items, draw, open = false) => items.length > 0 && h('details', { class: 'importsection', open },
+    h('summary', {}, `${title}: ${items.length}`),
+    h('ul', { class: 'importlist' }, items.map(draw)));
+  const apply = async (button) => {
+    button.disabled = true;
+    const done = await api.applySchedule();
+    button.disabled = false;
+    if (!done.ok) {
+      failure.textContent = t('Расписание не загружено: нет доступа к папке данных.');
+      return;
+    }
+    const value = done.value;
+    dialog.close();
+    toast(t('Расписание загружено: новых {0}, изменено {1}, отменено {2}, удалено {3}', [value.created, value.updated, value.cancelled, value.removed])
+      + (value.kept ? ` ${t('Не тронуты из-за зафиксированных отчётов: {0}', [value.kept])}` : ''));
+    await refresh();
+  };
+  const newRefs = [[t('Группы'), refs.groups], [t('Аудитории'), refs.rooms], [t('Дисциплины'), refs.disciplines], [t('Преподаватели'), refs.teachers]].filter(([, list]) => list.length);
+  dialog.replaceChildren(
+    h('div', { class: 'sheethead' }, h('div', {},
+      h('h2', {}, t('Загрузка расписания')),
+      h('p', { class: 'help' }, t('{0}: неделя {1} – {2}, групп {3}, занятий {4}', [summary.fileName, fmt(summary.week, { day: 'numeric', month: 'long' }), fmt(summary.weekEnd, { day: 'numeric', month: 'long' }), summary.groups, summary.lessons]))),
+    closeButton(dialog)),
+    h('div', { class: 'sheetbody' },
+      summary.fileGroups?.length > 1 && h('details', { class: 'importsection importgroups', open: true },
+        h('summary', {}, summary.selected.length === summary.fileGroups.length ? t('Загружаются все группы: {0}. Выбрать только свои', [summary.fileGroups.length]) : t('Загружаются группы: {0}', [summary.selected.join(', ')])),
+        h('p', { class: 'help' }, t('Отметьте группы своего ПЦК: остальные не загружаются, их пары только проверяются на конфликты аудиторий и преподавателей. Выбор запомнится для следующих файлов.')),
+        h('div', { class: 'importgrouplist' }, summary.fileGroups.map((code) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', class: 'importgroup', value: code, checked: summary.selected.includes(code), onchange: async () => {
+            const chosen = [...dialog.querySelectorAll('.importgroup:checked')].map((box) => box.value);
+            const next = await api.scheduleGroups(chosen.length === summary.fileGroups.length ? [] : chosen);
+            if (next.ok) drawScheduleImport(next.value);
+          } }), code)))),
+      h('ul', { class: 'importcounts' },
+        h('li', {}, h('strong', {}, String(counts.create)), t('новых')),
+        h('li', {}, h('strong', {}, String(counts.update)), t('изменится')),
+        h('li', {}, h('strong', {}, String(counts.cancel)), t('отменится (есть отметки)')),
+        h('li', {}, h('strong', {}, String(counts.remove)), t('удалится')),
+        h('li', {}, h('strong', {}, String(counts.unchanged)), t('без изменений'))),
+      summary.conflicts.length > 0
+        ? h('div', { class: 'importconflicts', role: 'alert' },
+          h('h3', {}, t('Конфликты: {0}', [summary.conflicts.length])),
+          h('ul', { class: 'importlist' }, summary.conflicts.map((item) => h('li', {},
+            h('strong', {}, `${conflictName(item.kind)} · ${lessonWhen(item.lessons[0])}`),
+            item.lessons.map((lesson) => h('span', {}, lessonLine(lesson)))))),
+          h('p', { class: 'help' }, t('Расписание можно загрузить и с конфликтами: сообщите о них в учебную часть.')))
+        : h('p', { class: 'help importok' }, t('Конфликтов нет.')),
+      section(t('Изменено учебной частью (жёлтым в файле)'), summary.marked, (lesson) => h('li', {}, h('strong', {}, lessonWhen(lesson)), h('span', {}, lessonLine(lesson))), true),
+      section(t('Изменится в программе'), summary.updated, ({ before, after }) => h('li', {},
+        h('strong', {}, lessonWhen(after)),
+        h('span', { class: 'was' }, lessonLine(before)),
+        h('span', {}, `→ ${lessonLine(after)}`))),
+      section(t('Пропало из расписания'), summary.dropped, (lesson) => h('li', {}, h('strong', {}, lessonWhen(lesson)), h('span', {}, lessonLine(lesson)))),
+      newRefs.length > 0 && h('details', { class: 'importsection' },
+        h('summary', {}, t('Добавится в справочники: {0}', [newRefs.reduce((sum, [, list]) => sum + list.length, 0)])),
+        newRefs.map(([title, list]) => h('p', {}, h('strong', {}, `${title}: `), list.join(', ')))),
+      summary.warnings.length > 0 && h('ul', { class: 'importwarnings' }, summary.warnings.map((text) => h('li', {}, text))),
+      failure),
+    h('div', { class: 'sheetfoot' },
+      h('button', { class: 'plain', type: 'button', onclick: () => dialog.close() }, t('Отмена')),
+      h('button', { class: 'primary', type: 'button', id: 'schedule-apply', onclick: (e) => apply(e.currentTarget) }, t('Применить'))),
+  );
+}
+
 async function openJournal() {
   const dialog = $('journal');
   journalView.query = '';
@@ -5299,12 +5199,14 @@ function peerStatus(peer) {
   return last && peer.status !== 'wrong-key' ? t('{0}, последний обмен {1}', [STATUS[peer.status], last]) : STATUS[peer.status];
 }
 
+const TIER_NAMES = { main: t('главный'), teacher: t('преподаватель'), panel: t('панель') };
+
 function deviceList(status) {
   if (!status.enabled) {
     return [h('p', { class: 'help' }, PROBLEMS[status.problem] ?? t('Введите ключ сети, чтобы включить обмен.'))];
   }
   const rows = [
-    ...status.peers.map((peer) => h('li', {}, h('strong', {}, peer.name), h('span', {}, peerStatus(peer)))),
+    ...status.peers.map((peer) => h('li', {}, h('strong', {}, peer.tier ? `${peer.name} · ${TIER_NAMES[peer.tier]}` : peer.name), h('span', {}, peerStatus(peer)))),
     ...status.unreachable.map((peer) => h('li', {}, h('strong', {}, peer.address), h('span', {}, STATUS[peer.status] ?? t('Нет связи')))),
   ];
   return [
@@ -5422,6 +5324,7 @@ function openWelcome() {
       current.edition !== 'client' && h('div', { class: 'field settingnext' }, h('span', { class: 'label' }, t('Как используется это устройство?')),
         choiceRow([['room', t('Панель в аудитории')], ['teacher', t('Компьютер преподавателя')]], draft.showAll ? 'teacher' : 'room', (id) => { draft.showAll = id === 'teacher'; }),
         h('p', { class: 'help' }, t('Преподаватель видит мероприятия всех устройств.'))),
+      roomPicker('w-room'),
     ],
     () => {
       if (current.hasKey) return [h('h3', { class: 'settinghead' }, t('Обмен между устройствами')), h('p', { class: 'help' }, t('Ключ сети уже задан.')), accessInput()];
@@ -5623,6 +5526,7 @@ async function openSettings() {
   const memoFrom = h('input', { id: 's-memo-from', value: current.memoFrom, autocomplete: 'off', maxlength: 60 });
   const memoSigner = h('input', { id: 's-memo-signer', value: current.memoSigner, autocomplete: 'off', maxlength: 60 });
   const reportTo = h('input', { id: 's-report-to', value: current.reportTo ?? '', autocomplete: 'off', maxlength: 200 });
+  const teacherName = h('input', { id: 's-teacher', value: current.teacherName ?? '', list: 's-teachers', autocomplete: 'off', maxlength: 80, placeholder: t('Например, Сидорова А. П.') });
   const showAll = h('input', { id: 's-all', type: 'checkbox', checked: current.showAll });
   let theme = current.theme;
   const themeRow = h('div', { class: 'targets', role: 'group', 'aria-labelledby': 'l-theme' });
@@ -5652,6 +5556,41 @@ async function openSettings() {
       },
     }, label)));
   drawSizes();
+  const lightRow = h('div', { class: 'targets', role: 'group', 'aria-labelledby': 'l-light' });
+  const lightNow = h('p', { class: 'help', id: 's-light-now' });
+  const drawLight = () => {
+    const mode = state.settings.lightMode ?? 'auto';
+    lightRow.replaceChildren(...[['auto', t('Сам')], ['on', t('Включён')], ['off', t('Выключен')]].map(([id, label]) =>
+      h('button', {
+        type: 'button',
+        'aria-pressed': String(mode === id),
+        onclick: async () => {
+          await api.setLight(id);
+          state.settings = { ...state.settings, lightMode: id };
+          applyLight();
+          drawLight();
+        },
+      }, label)));
+    const { cores, memory } = hardware();
+    lightNow.textContent = `${isLight() ? t('Сейчас лёгкий режим включён.') : t('Сейчас лёгкий режим выключен.')} ${t('Ядер: {0}, памяти: {1} ГБ.', [cores || '?', memory || '?'])}`;
+  };
+  drawLight();
+  // Уровень компьютера: главный хранит всё, преподавательский — текущий семестр. Панель — всегда ближние недели.
+  const tierRow = h('div', { class: 'targets', role: 'group', 'aria-labelledby': 'l-tier' });
+  const tierMessage = h('p', { class: 'message error' });
+  const drawTier = () => tierRow.replaceChildren(...[['main', t('Главный')], ['teacher', t('Преподавателя')]].map(([id, label]) =>
+    h('button', {
+      type: 'button',
+      'aria-pressed': String(state.settings.tier === id),
+      onclick: async () => {
+        const result = await api.setTier(id);
+        tierMessage.textContent = result.ok ? '' : storeMessage(result);
+        if (!result.ok) return;
+        state.settings = { ...state.settings, tier: id };
+        drawTier();
+      },
+    }, label)));
+  drawTier();
   const message = h('p', { class: 'message error' });
   const devices = h('div', { id: 's-devices' });
   const drawDevices = async () => devices.replaceChildren(...deviceList(await api.syncStatus()));
@@ -5670,6 +5609,7 @@ async function openSettings() {
         memoFrom: memoFrom.value,
         memoSigner: memoSigner.value,
         reportTo: reportTo.value,
+        teacherName: teacherName.value,
       });
       if (!result.ok) {
         message.textContent = result.code === 'short-key' ? t('Ключ сети должен быть не короче 12 символов') : t('Настройки не сохранены: нет доступа к файлу настроек.');
@@ -5694,11 +5634,31 @@ async function openSettings() {
         h('span', { class: 'label', id: 'l-size' }, t('Размер интерфейса')),
         sizeRow,
         h('p', { class: 'help' }, t('Настраивается отдельно на каждом устройстве. Для большой панели подойдёт «Крупный».'))),
+      h('div', { class: 'setting field' },
+        h('span', { class: 'label', id: 'l-light' }, t('Лёгкий режим')),
+        lightRow,
+        h('p', { class: 'help' }, t('Для слабых компьютеров и панелей: без анимаций, гирлянды и снега. «Сам» включает его, если ядер не больше двух или памяти не больше 4 ГБ.')),
+        lightNow),
+      isClient()
+        ? h('div', { class: 'setting field' },
+          h('span', { class: 'label' }, t('Компьютер в ПЦК')),
+          h('p', { class: 'help', id: 's-tier-panel' }, t('Панель хранит только прошлую и следующую неделю, грейд получает с главного компьютера.')))
+        : h('div', { class: 'setting field' },
+          h('span', { class: 'label', id: 'l-tier' }, t('Компьютер в ПЦК')),
+          tierRow,
+          h('p', { class: 'help' }, t('Главный включён весь день и хранит всю историю, по нему считается грейд. Компьютер преподавателя хранит текущий семестр: старое уходит с него через две недели после обмена с главным. Главным должен быть один компьютер.')),
+          tierMessage),
+      roomPicker('s-room'),
       ...(isClient() ? [] : [
       h('div', { class: 'setting field' },
         h('label', { for: 's-name' }, t('Название устройства')),
         name,
         h('p', { class: 'help' }, t('Например, «Ауд. 204» или «Кабинет Лебедевой». Его увидят на других устройствах.'))),
+      h('div', { class: 'setting field' },
+        h('label', { for: 's-teacher' }, t('Чей это компьютер')),
+        teacherName,
+        h('datalist', { id: 's-teachers' }, refsOf('teacher').map((ref) => h('option', { value: ref.name }))),
+        h('p', { class: 'help' }, t('ФИО преподавателя. По нему кнопка «Мой отчёт» собирает отчёт за месяц. Пусто — общий компьютер.'))),
       h('section', { class: 'setting' },
         h('h3', { class: 'settinghead' }, t('Служебная записка')),
         h('div', { class: 'field' },
@@ -6195,9 +6155,44 @@ function drawChronicle() {
 /* Грейд студентов */
 
 let gradeCache = { key: null, rows: [] };
+let gradesPublishedAt = 0;
+
+/** Главный ли это компьютер: он хранит всю историю и считает грейд для остальных. */
+const isMain = () => (state.settings?.tier ?? 'main') === 'main';
+
+/**
+ * Грейд с главного компьютера. Панели и компьютеры преподавателей хранят не всю историю,
+ * поэтому показывают его. Главный раз в две минуты рассылает свой расчёт, если баллы изменились.
+ */
+async function loadGrades() {
+  if (isMain()) {
+    if (Date.now() - gradesPublishedAt < 2 * 60_000 || !state.allEvents.length) return;
+    gradesPublishedAt = Date.now();
+    await api.publishGrades(currentGrades());
+    return;
+  }
+  const result = await api.grades();
+  const snapshot = result.ok ? result.value : null;
+  if (snapshot?.at !== state.gradeSnapshot?.at) state.gradeSnapshot = snapshot;
+}
+
+/** Баллы из записи главного компьютера, с тем, сколько осталось до следующего звания. */
+function snapshotGrades(snapshot) {
+  return snapshot.rows.map((row) => {
+    const next = GRADE_LEVELS.find((item) => item.from > row.points) ?? null;
+    return { ...row, next: next ? { name: next.name, need: next.from - row.points } : null };
+  }).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, 'ru'));
+}
+
+/** Грейд взят с главного компьютера: подробный расчёт по дням есть только там. */
+const gradesFromMain = () => !isMain() && Boolean(state.gradeSnapshot?.rows?.length);
 
 /** Баллы всех студентов за текущий семестр. Пересчёт — только когда поменялись события, отметки или день. */
 function currentGrades() {
+  if (gradesFromMain()) {
+    if (gradeCache.key !== state.gradeSnapshot) gradeCache = { key: state.gradeSnapshot, rows: snapshotGrades(state.gradeSnapshot) };
+    return gradeCache.rows;
+  }
   const clock = now();
   const key = [state.allEvents, state.attendance, state.directory, clock.iso, clock.time.slice(0, 4)];
   if (gradeCache.key && key.every((part, i) => part === gradeCache.key[i])) return gradeCache.rows;
@@ -6336,6 +6331,7 @@ function drawGrades() {
       canManage() && inGroup.length > 0 && gradeFlagBar(inGroup),
       h('p', { class: 'help' }, t('Рейтинг за всё обучение, без сброса по семестрам: учёт с {0}. День на парах +1, прогул −4, опоздание −2, работа сдана в срок +3 (долгая, например монтаж, +8), после срока +1, не сдана в срок −2, мероприятие +5 и ещё +2 за роль, практика +2. Ниже нуля баллы не опускаются.', [shortDay(from)])),
       h('p', { class: 'help' }, GRADE_LEVELS.map((level) => t('{0} — от {1}', [gradeName(level.name), level.from])).join(' · ')),
+      gradesFromMain() && h('p', { class: 'help', id: 'gr-from-main' }, t('Баллы посчитал главный компьютер «{0}», {1}.', [state.gradeSnapshot.by, stampText(state.gradeSnapshot.at)])),
       rows.length
         ? h('div', { class: 'tablewrap' }, h('table', { class: 'gradetable' },
           h('thead', {}, h('tr', {}, ['№', canManage() ? t('Флажки') : null, t('Студент'), t('Группа'), t('Звание'), t('Баллы'), t('До следующего'), t('Дни'), t('Прогулы'), t('Опоздания'), t('Задания'), t('Мероприятия'), t('Практика'), t('Поощрения'), t('Поведение'), canManage() ? '' : null].filter((name) => name !== null)
@@ -6443,6 +6439,7 @@ function openCalc(name) {
         h('p', { class: 'help' }, t('За всё обучение, с {0}. Баллы считаются по дням и не опускаются ниже нуля: минус, который увёл бы сумму ниже нуля, не засчитывается.', [shortDate(from)]))),
       closeButton(dialog)),
     h('div', { class: 'sheetbody' },
+      gradesFromMain() && h('p', { class: 'help' }, t('Здесь последние две недели. Расчёт за всё обучение — на главном компьютере.')),
       h('p', { class: 'calctotal' }, t('Итого: {0} — {1}', [row.points, gradeName(row.level)])),
       row.points === 0 && row.history.length > 0 && h('p', { class: 'calcwhy' }, zeroDay
         ? t('Почему 0: последний раз сумма упёрлась в ноль {0}, и с тех пор минусов было не меньше, чем плюсов. Подробности — по дням ниже.', [shortDate(zeroDay.date)])
@@ -6841,7 +6838,7 @@ function studentFileSheet() {
   const long = (iso) => fmt(iso, { day: 'numeric', month: 'long', year: 'numeric' });
   const a = data.attendance;
   const weekdays = Array.from({ length: 6 }, (_, i) => fmt(addDays('2026-11-02', i), { weekday: 'short' }));
-  const taskState = { done: t('сдано'), late: t('сдано после срока'), open: t('в работе'), rework: t('на доработке'), 'rework-late': t('на доработке, срок прошёл'), missed: t('не сдано, срок прошёл') };
+  const taskState = { done: t('сдано'), late: t('сдано после срока'), sent: t('отчитался, ждёт проверки'), open: t('в работе'), rework: t('на доработке'), 'rework-late': t('на доработке, срок прошёл'), missed: t('не сдано, срок прошёл') };
   const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map((name) => h('th', {}, name)))), h('tbody', {}, rows));
   const fact = (label, value) => [h('dt', {}, label), h('dd', {}, value)];
   return h('article', { class: 'paper filepaper' },
@@ -6851,9 +6848,16 @@ function studentFileSheet() {
       h('p', {}, t('За период с {0} по {1}', [long(data.from), long(data.to)]))),
     h('dl', {},
       fact(t('Группа'), groupOfStudent(student) || '—'),
+      student.status ? fact(t('Статус'), statusText(student)) : [],
       student.birthday ? fact(t('Дата рождения'), long(student.birthday)) : [],
       data.grade ? fact(t('Грейд'), t('{0}, баллов: {1}', [gradeName(data.grade.level), data.grade.points])) : []),
 
+    student.moves?.length > 0 && [h('h3', {}, t('Переводы')),
+      table([t('Дата'), t('Что'), t('Из группы'), t('В группу')], student.moves.map((move) => h('tr', {},
+        h('td', {}, shortDay(move.date)),
+        h('td', {}, { move: t('перевод'), leave: t('академ'), return: t('возврат'), expel: t('отчисление') }[move.kind]),
+        h('td', {}, state.directory.find((ref) => ref.id === move.from)?.name ?? '—'),
+        h('td', {}, state.directory.find((ref) => ref.id === move.to)?.name ?? '—'))))],
     h('h3', {}, t('Посещаемость')),
     a.total
       ? [h('p', { class: 'filebig' },
@@ -6931,9 +6935,10 @@ function tick() {
 /** Панель общая: после паузы возвращается к текущей неделе. */
 function resetIdle() {
   state.lastActivity = Date.now();
-  if (['form', 'preferences', 'catalog', 'roll', 'reports', 'paper', 'pet', 'memo', 'welcome', 'gear', 'notices', 'deadlines', 'journal', 'netcheck', 'handin', 'rolestats', 'proposals', 'groupweek', 'chronicle', 'grade', 'studentfile'].some((id) => $(id).open)) return;
+  if (['form', 'preferences', 'catalog', 'roll', 'reports', 'paper', 'memo', 'welcome', 'gear', 'notices', 'deadlines', 'journal', 'netcheck', 'handin', 'rolestats', 'proposals', 'groupweek', 'chronicle', 'grade', 'studentfile', 'schedule', 'teacherreport'].some((id) => $(id)?.open)) return;
   if ($('details').open) $('details').close();
-  state.view = 'week';
+  // Панель, привязанная к аудитории, возвращается к экрану своей аудитории.
+  state.view = myRoom() ? 'room' : 'week';
   state.date = now().iso;
   // На общей панели вкладка тоже возвращается к «Всё».
   if (isClient()) state.tab = 'all';
@@ -6950,10 +6955,6 @@ function wire() {
   $('theme').addEventListener('click', () => {
     api.setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark');
   });
-  $('studio-open').addEventListener('click', () => {
-    drawStudio();
-    $('studio').showModal();
-  });
   // Пункт меню «Разделы» открывает своё окно, а само меню закрывается.
   $('sections').addEventListener('click', (event) => {
     if (event.target.closest('button')) $('sections').hidePopover();
@@ -6969,10 +6970,13 @@ function wire() {
   $('open-proposals').addEventListener('click', () => openProposals());
   $('open-deadlines').addEventListener('click', openDeadlines);
   $('open-journal').addEventListener('click', openJournal);
+  $('open-schedule').addEventListener('click', openScheduleImport);
   $('open-devreport').addEventListener('click', openDevReport);
   $('open-signals').addEventListener('click', openSignals);
   $('notices-open').addEventListener('click', openNotices);
   $('open-reports').addEventListener('click', openReports);
+  $('open-teacherreport').addEventListener('click', () => openTeacherReport());
+  $('open-myreport').addEventListener('click', myReport);
   $('open-catalog').addEventListener('click', () => {
     catalog.message = '';
     drawCatalog({ fromTop: true });
@@ -6988,6 +6992,23 @@ function wire() {
   }
 }
 
+/** Сведения о железе, по которым «авто» решает, включать ли лёгкий режим. */
+function hardware() {
+  return { cores: navigator.hardwareConcurrency || 0, memory: navigator.deviceMemory || 0 };
+}
+
+function isLight() {
+  return lightActive(state.settings?.lightMode ?? 'auto', hardware());
+}
+
+/** Лёгкий режим: без анимаций, теней-переходов и праздничного оформления. */
+function applyLight() {
+  if (isLight()) document.documentElement.dataset.light = '1';
+  else delete document.documentElement.dataset.light;
+  garlandKey = '';
+  applySkin();
+}
+
 function applySize(size) {
   document.documentElement.dataset.size = size;
   render();
@@ -6999,6 +7020,7 @@ async function start() {
   state.settings = await api.getSettings();
   applyEdition();
   applySize(state.settings.uiSize);
+  applyLight();
   api.onChanged(refresh);
   render();
   tick();

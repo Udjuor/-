@@ -19,6 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { revision } = require('./store');
 const { Access, POLICY_ID, allowed, recordScope, scopeContext } = require('./access');
+const { TIERS, cleanWindow, eventsOf, forgettable, inWindow, keepWindow, recordSpan } = require('./tier');
 
 /** Разовый вызов для доказательства пропусков живёт минуту и годится один раз. */
 const CHALLENGE_MS = 60_000;
@@ -145,8 +146,12 @@ class SyncNode {
   constructor({
     store, device, networkKey, peers = [], peersFile = null, onChange = () => {},
     port = DEFAULT_PORT, discoveryPort = DISCOVERY_PORT, discoveryTargets = null, timers = true, protocol = PROTOCOL,
-    version = '', edition = '', clock = () => Date.now(), access = null,
+    version = '', edition = '', clock = () => Date.now(), access = null, tier = () => 'main',
   }) {
+    // Уровень устройства (tier.js): главный, преподаватель или панель. Функция: меняется в настройках.
+    this.tier = tier;
+    this.lastMainAt = 0;
+    this.lastPruneAt = 0;
     this.access = access ?? new Access('');
     this.challenges = new Map(); // разовый вызов → когда истекает
     this.version = version;
@@ -250,7 +255,34 @@ class SyncNode {
   }
 
   identity() {
-    return { id: this.device.id, name: this.device.name, port: this.port, protocol: this.protocol, version: this.version, edition: this.edition, caps: CAPS, time: this.clock() };
+    return { id: this.device.id, name: this.device.name, port: this.port, protocol: this.protocol, version: this.version, edition: this.edition, tier: this.currentTier(), caps: CAPS, time: this.clock() };
+  }
+
+  currentTier() {
+    const tier = this.tier();
+    return TIERS.includes(tier) ? tier : 'main';
+  }
+
+  /** Какие дни хранит это устройство. null — всё. */
+  window() {
+    const date = new Date(this.clock());
+    const pad = (n) => String(n).padStart(2, '0');
+    return keepWindow(this.currentTier(), `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`);
+  }
+
+  /**
+   * Забывает старое, что хранится на главном компьютере. Только после свежего обмена с главным
+   * и не чаще раза в час. Удалений не рассылает: у главного всё остаётся.
+   */
+  async prune() {
+    const window = this.window();
+    const now = this.clock();
+    if (!window || now - this.lastMainAt > 60 * 60_000 || now - this.lastPruneAt < 60 * 60_000) return 0;
+    this.lastPruneAt = now;
+    const records = await this.store.records();
+    const removed = await this.store.forget(forgettable(records, window, now));
+    if (removed) this.onChange();
+    return removed;
   }
 
   /** Сообщает о себе в подсетях. Посторонние не смогут прочитать пакет. */
@@ -404,14 +436,21 @@ class SyncNode {
     const ctx = enabled ? scopeContext(mine) : null;
     const theirs = new Map((message.manifest ?? []).map((item) => [item.id, item.revision]));
     const ours = new Set(mine.map((record) => record.id));
+    // Панели и компьютеры преподавателей хранят не всё: старое им не отдаём и у них не просим.
+    const theirWindow = cleanWindow(message.keep);
+    const events = theirWindow ? eventsOf(mine) : null;
+    const ownWindow = this.window();
+    const spans = new Map((message.manifest ?? []).filter((item) => item.span).map((item) => [item.id, item.span]));
     const send = mine.filter((record) => {
       if (grants && !allowed(recordScope(record, ctx), grants)) return false;
+      if (theirWindow && !inWindow(recordSpan(record, events), theirWindow)) return false;
       const other = theirs.get(record.id);
       return other === undefined || revision(record) > other;
     });
     const want = [...theirs.keys()].filter((id) => {
+      if (!ours.has(id)) return inWindow(cleanSpan(spans.get(id)), ownWindow);
       const local = mine.find((record) => record.id === id);
-      return !ours.has(id) || revision(local) < theirs.get(id);
+      return revision(local) < theirs.get(id);
     });
     return { send, want };
   }
@@ -427,6 +466,13 @@ class SyncNode {
       const mine = this.ownGrants();
       const held = new Set(current.map((record) => record.id));
       incoming = records.filter((record) => held.has(record.id) || allowed(recordScope(record, ctx), mine));
+    }
+    const window = this.window();
+    if (window) {
+      // Чего нет и что вне своего окна — не берём. Новую версию того, что уже есть, берём всегда.
+      const held = new Set(current.map((record) => record.id));
+      const events = eventsOf([...current, ...records]);
+      incoming = incoming.filter((record) => held.has(record.id) || inWindow(recordSpan(record, events), window));
     }
     const changed = incoming.length ? await this.store.merge(incoming) : false;
     if (changed) {
@@ -463,7 +509,13 @@ class SyncNode {
     };
     try {
       const records = await this.store.records();
-      const manifest = records.map((record) => ({ id: record.id, revision: revision(record) }));
+      const events = eventsOf(records);
+      // Дни записи в списке: устройство с окном не будет просить старое.
+      const manifest = records.map((record) => {
+        const span = recordSpan(record, events);
+        return span ? { id: record.id, revision: revision(record), span } : { id: record.id, revision: revision(record) };
+      });
+      const keep = this.window();
       const { enabled } = await this.scope(records);
       // Разделение по ПЦК: сначала обмен пропусками. Старое устройство вызова не даст — с ним только общее.
       let peerGrants = null;
@@ -477,7 +529,7 @@ class SyncNode {
           proof = { challenge: hello.challenge, proofs: this.access.prove(hello.challenge, this.device.id, Array.isArray(hello.claims) ? hello.claims.map(String) : []) };
         }
       }
-      const reply = await this.request(address, { type: 'sync', manifest, ...proof });
+      const reply = await this.request(address, { type: 'sync', manifest, ...(keep ? { keep } : {}), ...proof });
       if (reply.from?.id === this.device.id) return false; // в списке адресов оказался свой
       if (!(reply.from?.protocol >= PROTOCOL)) throw Object.assign(new Error('старая версия'), { status: 'outdated' });
       this.remember(reply.from?.id, reply.from?.name, address, { ...about(reply.from), ...this.skewOf(reply.from) });
@@ -487,6 +539,11 @@ class SyncNode {
       const ctx = peerGrants ? scopeContext(records) : null;
       const pushing = records.filter((record) => wanted.has(record.id) && (!peerGrants || allowed(recordScope(record, ctx), peerGrants)));
       if (pushing.length) await this.request(address, { type: 'push', records: pushing });
+      // Полный обмен с главным компьютером: всё своё у него есть, старое можно забыть.
+      if (reply.from?.tier === 'main' && keep) {
+        this.lastMainAt = this.clock();
+        await this.prune();
+      }
       this.manualStatus.set(address, 'ok');
       setStatus('ok', reply.from?.id);
       this.lastOkAt = this.clock();
@@ -686,12 +743,19 @@ class SyncNode {
   }
 }
 
+/** Дни записи из чужого списка. */
+function cleanSpan(raw) {
+  const re = /^\d{4}-\d{2}-\d{2}$/;
+  return raw && re.test(raw.from ?? '') && re.test(raw.to ?? '') ? { from: raw.from, to: raw.to } : null;
+}
+
 /** Сведения об устройстве из его сообщения: версия программы и что оно умеет. */
 function about(from) {
   if (!from) return {};
   const out = {};
   if (typeof from.version === 'string' && from.version) out.version = from.version.slice(0, 20);
   if (from.edition === 'admin' || from.edition === 'client') out.edition = from.edition;
+  if (TIERS.includes(from.tier)) out.tier = from.tier;
   if (Array.isArray(from.caps)) out.caps = from.caps.filter((c) => typeof c === 'string').slice(0, 8);
   return out;
 }

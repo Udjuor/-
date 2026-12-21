@@ -16,6 +16,7 @@
     </div>
     <div class="tools">
       <div class="views" role="group" aria-label="Вид календаря">
+        <button data-view="room" hidden>Аудитория</button>
         <button data-view="day">День</button>
         <button data-view="week">Неделя</button>
         <button data-view="month">Месяц</button>
@@ -25,7 +26,10 @@
       <button class="text" id="open-signals" hidden>Сигналы <span id="signal-count" class="deadlinecount late" hidden></span></button>
       <button class="text menubutton" id="open-sections" popovertarget="sections" aria-haspopup="menu">Разделы <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       <div id="sections" class="sectionmenu" popover role="menu" aria-label="Разделы">
+        <button role="menuitem" id="open-schedule">Загрузить расписание</button>
         <button role="menuitem" id="open-reports">Отчёты</button>
+        <button role="menuitem" id="open-myreport">Мой отчёт</button>
+        <button role="menuitem" id="open-teacherreport">Отчёт преподавателя</button>
         <button role="menuitem" id="open-catalog">Справочники</button>
         <button role="menuitem" id="open-journal">Журнал изменений</button>
         <button role="menuitem" id="open-gear">Техника</button>
@@ -55,7 +59,6 @@
     <span class="t-meeting">Собрание</span>
     <div id="ticker" class="ticker" aria-label="Напоминания" hidden><div class="tickertrack"></div></div>
     <button id="notices-open" class="noticesbutton" hidden>Напоминания</button>
-    <button id="studio-open" class="petbutton" hidden></button>
   </footer>
   <div id="toast" class="toast" role="status" hidden></div>
 
@@ -74,14 +77,13 @@
   <dialog id="gradebonus" class="sheet"></dialog>
   <dialog id="gradecalc" class="sheet"></dialog>
   <dialog id="pastworks" class="sheet"></dialog>
-  <dialog id="studio" class="sheet studio"></dialog>
-  <dialog id="avatar" class="sheet"></dialog>
   <dialog id="gear" class="sheet full"></dialog>
   <dialog id="deadlines" class="sheet full"></dialog>
   <dialog id="journal" class="sheet full"></dialog>
   <dialog id="donate" class="sheet"></dialog>
   <dialog id="signals" class="sheet wide"></dialog>
   <dialog id="misconduct" class="sheet wide"></dialog>
+  <dialog id="teacherreport" class="sheet wide"></dialog>
   <dialog id="duty" class="sheet wide"></dialog>
   <dialog id="portfolio" class="sheet full"></dialog>
   <dialog id="notices" class="sheet"></dialog>
@@ -92,6 +94,7 @@
   <dialog id="proposals" class="sheet wide"></dialog>
   <dialog id="rolestats" class="sheet full"></dialog>
   <dialog id="devreport" class="sheet full"></dialog>
+  <dialog id="schedule" class="sheet wide"></dialog>
   <div id="printarea"></div>
   <div id="breakboard" hidden></div>
 

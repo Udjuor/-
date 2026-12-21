@@ -1108,7 +1108,7 @@ test('работы мероприятия: сроки по виду, подск�
   assert.equal(L.workStatus(works[0], 'аня'), 'done');
   assert.equal(L.workStatus(works[1], 'Боря'), 'late', 'после срока');
   assert.equal(L.workStatus(works[2], 'Вера'), 'missing');
-  assert.deepEqual(L.workSummary(works[1]), { done: 2, rework: 0, missing: 0, total: 2 });
+  assert.deepEqual(L.workSummary(works[1]), { done: 2, sent: 0, rework: 0, missing: 0, total: 2 });
   const students = ['Аня', 'Боря', 'Вера'].map((name) => ({ name, groupId: 'g' }));
   const groups = [{ id: 'g', name: 'ИС-21' }];
   const grade = L.gradeReport({ events: [concert], attendance: [], students, groups, from: '2026-09-01', to: '2026-11-30', nowISO: '2026-11-20', nowTime: '12:00' });
@@ -1140,4 +1140,98 @@ test('группы техники: своя группа или по назва�
   assert.deepEqual(groups.map(([group, list]) => [group, list.map((item) => item.name)]), [
     ['Камеры', ['А-камера', 'Б-камера']], ['Звук', ['Микрофон']], ['Мой набор', ['Пульт']], ['Прочее', ['Чайник']],
   ]);
+});
+
+test('экран аудитории: пары по названию, другому написанию и части «216/ф»', async () => {
+  const { inRoom, roomDay } = await import('../src/renderer/logic.mjs');
+  const room = { name: '216', aliases: ['Зал 216'] };
+  assert.equal(inRoom(room, '216'), true);
+  assert.equal(inRoom(room, 'зал  216'), true);
+  assert.equal(inRoom(room, '216/ф'), true);
+  assert.equal(inRoom(room, '2161'), false);
+  assert.equal(inRoom(null, '216'), false);
+  const events = [
+    { id: 'b', date: '2026-12-21', start: '10:40', place: '216' },
+    { id: 'a', date: '2026-12-21', start: '09:00', place: 'Зал 216' },
+    { id: 'c', date: '2026-12-21', start: '08:00', place: '216', pending: true },
+    { id: 'd', date: '2026-12-22', start: '08:00', place: '216' },
+    { id: 'e', date: '2026-12-21', start: '08:00', place: '115' },
+  ];
+  assert.deepEqual(roomDay(events, room, '2026-12-21').map((event) => event.id), ['a', 'b']);
+});
+
+test('конфликты места: занятая аудитория, поток, место вне колледжа, дисциплина не в своей аудитории', () => {
+  const rooms = [{ name: '216', aliases: ['Зал 216'] }, { name: 'Стадион', outside: true }, { name: 'ф/с' }];
+  const disciplines = [{ name: 'Физическая культура', rooms: ['ф/с', 'Стадион'] }];
+  const base = { id: 'new', type: 'lesson', date: '2026-12-21', start: '09:00', end: '10:30', title: 'История', responsible: 'Иванов И.И.', participants: [] };
+  const other = { id: 'x', type: 'lesson', date: '2026-12-21', start: '10:00', end: '11:30', title: 'Химия', responsible: 'Петров П.П.', place: 'Зал 216', participants: [], equipment: [] };
+  const found = L.placeConflicts({ ...base, place: '216' }, [other], { rooms, disciplines });
+  assert.deepEqual(found.map((item) => [item.kind, item.name, item.event.id]), [['room', '216', 'x']]);
+  // Поток: та же пара у того же преподавателя.
+  assert.equal(L.placeConflicts({ ...base, place: '216' }, [{ ...other, title: 'История', responsible: 'Иванов И.И.' }], { rooms }).length, 0);
+  // Отменённое и другое время не мешают.
+  assert.equal(L.placeConflicts({ ...base, place: '216' }, [{ ...other, cancelled: true }], { rooms }).length, 0);
+  assert.equal(L.placeConflicts({ ...base, place: '216', end: '09:45' }, [other], { rooms }).length, 0);
+  // Вне колледжа не проверяется.
+  assert.equal(L.placeConflicts({ ...base, place: 'Стадион' }, [{ ...other, place: 'Стадион' }], { rooms }).length, 0);
+  // Дисциплина только в своих аудиториях.
+  const pe = { ...base, title: 'Физическая культура' };
+  assert.deepEqual(L.placeConflicts({ ...pe, place: '216' }, [], { rooms, disciplines }).map((item) => item.kind), ['discipline-room']);
+  assert.equal(L.placeConflicts({ ...pe, place: 'ф/с' }, [], { rooms, disciplines }).length, 0);
+  assert.equal(L.placeConflicts({ ...pe, title: 'Физическая культура — экзамен', place: 'Стадион' }, [], { rooms, disciplines }).length, 0);
+  assert.equal(L.placeConflicts({ ...pe, type: 'event', place: '216' }, [], { rooms, disciplines }).length, 0);
+});
+
+test('отчёт о работе: ждёт проверки — без баллов и не долг, принят — баллы по сроку отчёта', () => {
+  const students = [{ name: 'Аня', groupId: 'g' }, { name: 'Боря', groupId: 'g' }, { name: 'Вера', groupId: 'g' }];
+  const groups = [{ id: 'g', name: 'ИС-21' }];
+  const task = (handIn, handInAt) => ({ id: 't', type: 'task', title: 'Реферат', date: '2026-11-02', start: '10:00', end: '11:00', participants: ['Аня', 'Боря', 'Вера'], deadline: '2026-11-05T18:00', handIn, handInAt, equipment: [] });
+  const sent = task({ Аня: 'sent', Боря: 'sent' }, { Аня: '2026-11-04T12:00', Боря: '2026-11-06T09:00' });
+  const work = L.worksOf(sent)[0];
+  assert.equal(L.workStatus(work, 'Аня'), 'sent');
+  assert.deepEqual(L.workSummary(work), { done: 0, sent: 2, rework: 0, missing: 1, total: 3 });
+  assert.deepEqual(L.debtors([sent], '2026-11-07T09:00').map((p) => p.name), ['Вера']);
+  const points = (event) => Object.fromEntries(L.gradeReport({ events: [event], attendance: [], students, groups, from: '2026-09-01', to: '2027-01-31', nowISO: '2026-11-07', nowTime: '20:00' })
+    .map((row) => [row.name, row.history.flatMap((day) => day.items).filter((c) => c.kind.startsWith('task')).map((c) => c.kind)]));
+  assert.deepEqual(points(sent), { Аня: [], Боря: [], Вера: ['taskMissed'] });
+  // Преподаватель принял оба отчёта: время сдачи остаётся временем отчёта.
+  const accepted = task({ Аня: 'done', Боря: 'done' }, { Аня: '2026-11-04T12:00', Боря: '2026-11-06T09:00' });
+  assert.deepEqual(points(accepted), { Аня: ['task'], Боря: ['taskLate'], Вера: ['taskMissed'] });
+});
+
+test('отчёт преподавателя: часы по дисциплинам и группам, отмены, замены, посещаемость, работы', () => {
+  assert.equal(L.personKey('Сидорова Анна Петровна'), 'сидорова а.п.');
+  assert.equal(L.personKey('Сидорова А.П.'), 'сидорова а.п.');
+  assert.equal(L.personKey('сидорова а. п.'), 'сидорова а.п.');
+  assert.equal(L.personKey(''), '');
+  const lesson = (id, date, extra = {}) => ({ id, type: 'lesson', title: 'Химия', date, start: '09:00', end: '10:30', responsible: 'Сидорова А.П.', participants: ['Аня', 'Боря'], equipment: [], schedule: { week: '2026-12-21', key: id, group: 'ХТ-26' }, ...extra });
+  const events = [
+    lesson('l1', '2026-12-21'),
+    lesson('l2', '2026-12-22', { schedule: { week: '2026-12-21', key: 'l2', group: 'ХТ-26', changed: true } }),
+    lesson('l3', '2026-12-22', { title: 'Химия — экзамен', start: '11:00', end: '12:30', schedule: { week: '2026-12-21', key: 'l3', group: 'ХТ-25-1', exam: true } }),
+    lesson('l4', '2026-12-23', { cancelled: true, cancelReason: 'Замена в расписании' }),
+    lesson('l5', '2026-12-24'), // ещё не прошла
+    lesson('x', '2026-12-21', { responsible: 'Иванов И.И.' }),
+    { id: 'e1', type: 'event', title: 'Олимпиада', date: '2026-12-22', start: '14:00', end: '16:00', responsible: 'Сидорова Анна Петровна', participants: ['Аня'], equipment: [],
+      works: [{ id: 'w', kind: 'news', title: 'Новость', assignees: ['Аня', 'Боря'], due: '2026-12-23T18:00', handIn: { Аня: 'done', Боря: 'sent' }, handInAt: { Аня: '2026-12-23T10:00', Боря: '2026-12-23T11:00' } }] },
+    { id: 'm1', type: 'meeting', title: 'Собрание', date: '2026-12-23', start: '15:00', end: '16:00', responsible: 'Сидорова А.П.', participants: [], equipment: [], pending: true },
+  ];
+  const at = (date) => new Date(`${date}T09:00`).toISOString();
+  const attendance = [
+    { eventId: 'l1', marks: { Аня: { status: 'present', at: at('2026-12-21') }, Боря: { status: 'absent', at: at('2026-12-21') } } },
+    { eventId: 'l2', marks: { Аня: { status: 'present', at: at('2026-12-22') }, Боря: { status: 'present', at: at('2026-12-22') } } },
+  ];
+  const report = L.teacherReport({ events, attendance, teacher: 'Сидорова Анна Петровна', from: '2026-12-01', to: '2026-12-31', nowISO: '2026-12-23', nowTime: '20:00' });
+  assert.deepEqual(report.byDiscipline.map((row) => [row.discipline, row.group, row.pairs, row.hours, row.exams]), [['Химия', 'ХТ-25-1', 1, 2, 1], ['Химия', 'ХТ-26', 2, 4, 0]]);
+  assert.equal(report.totals.pairs, 3);
+  assert.equal(report.totals.hours, 6);
+  assert.equal(report.totals.cancelled, 1);
+  assert.equal(report.cancelled[0].reason, 'Замена в расписании');
+  assert.equal(report.totals.changed, 1);
+  assert.equal(report.totals.attendance, 75);
+  assert.equal(report.totals.unmarked, 2, 'неотмеченная пара не считается прогулом');
+  assert.deepEqual(report.activities.map((item) => item.title), ['Олимпиада'], 'собрание на согласовании не входит');
+  assert.deepEqual(report.works.map((work) => [work.accepted, work.sent, work.missing]), [[1, 1, 0]]);
+  assert.equal(report.totals.waiting, 1);
+  assert.deepEqual(L.teacherNames(events, [{ name: 'Сидорова Анна Петровна' }], '2026-12-01', '2026-12-31'), ['Иванов И.И.', 'Сидорова Анна Петровна']);
 });

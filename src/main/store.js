@@ -54,7 +54,7 @@ function cleanRoles(value, participants) {
   return roles;
 }
 
-/** Сдача по студентам: имя → 'done' (сдал) или 'rework' (на доработке). Нет записи — не сдал. */
+/** Сдача по студентам: имя → 'done' (принято), 'sent' (студент отчитался, ждёт проверки) или 'rework' (на доработке). Нет записи — не сдал. */
 function cleanHandIn(value, participants) {
   const listed = new Set(participants);
   const handIn = {};
@@ -68,7 +68,7 @@ function cleanHandIn(value, participants) {
 function cleanHandInAt(value, handIn) {
   const at = {};
   for (const [name, when] of Object.entries(value && typeof value === 'object' ? value : {})) {
-    if (handIn[name] === 'done' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when)) at[name] = when;
+    if ((handIn[name] === 'done' || handIn[name] === 'sent') && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when)) at[name] = when;
   }
   return at;
 }
@@ -181,6 +181,20 @@ function normalizeEvent(raw) {
   // ПЦК события: пусто — по ответственному преподавателю, 'all' — общее для колледжа.
   event.unit = raw.unit === 'all' || ID_RE.test(raw.unit ?? '') ? raw.unit : '';
   if (!event.unit) delete event.unit;
+  // Занятие из файла расписания учебной части: неделя и ключ, по которым повторная загрузка его узнаёт.
+  if (event.type === 'lesson' && DATE_RE.test(raw.schedule?.week ?? '') && typeof raw.schedule?.key === 'string' && raw.schedule.key) {
+    event.schedule = {
+      week: raw.schedule.week,
+      key: raw.schedule.key.slice(0, 120),
+      group: String(raw.schedule.group ?? '').slice(0, 40),
+      changed: raw.schedule.changed === true,
+      practice: raw.schedule.practice === true,
+      exam: raw.schedule.exam === true,
+    };
+  } else delete event.schedule;
+  // Дисциплина занятия: по ней считаются часы в отчёте преподавателя.
+  event.discipline = event.type === 'lesson' ? String(raw.discipline ?? '').trim().slice(0, 200) : '';
+  if (!event.discipline) delete event.discipline;
   // Когда событие появилось.
   event.createdAt = /^\d{4}-\d{2}-\d{2}T/.test(raw.createdAt ?? '') ? String(raw.createdAt) : '';
   const valid =
@@ -197,13 +211,15 @@ const EVENT_TYPES = new Set(['lesson', 'practice', 'task', 'event', 'meeting']);
 const REPEAT_EVERY = new Set(['day', 'weekdays', 'monsat', 'week', '2weeks', 'month']);
 const MARK_STATUSES = new Set(['present', 'sick', 'order', 'excused']);
 const ROLE_TYPES = new Set(['practice', 'task', 'event']);
-const HAND_IN = new Set(['done', 'rework']);
+const HAND_IN = new Set(['done', 'rework', 'sent']);
 const FLAG_COLORS = ['yellow', 'red', 'blue', 'green'];
 /** Номер записи политики доступа, как POLICY_ID в access.js. */
 const ACCESS_POLICY_ID = '5c1a7e00-0000-4000-8000-0000000000ac';
-/** Окрасы питомца, как PET_COATS в pet.mjs. */
+// Студия и питомцы убраны в 1.80. Их поля в записях групп и студентов по-прежнему читаются,
+// чтобы устройства прежних версий в той же сети не теряли свои данные при обмене.
+/** Окрасы питомца прежних версий. */
 const PET_COATS_IDS = ['snow', 'cocoa', 'gold', 'sky', 'mint', 'night'];
-// Студия группы: варианты внешности персонажа, роли и оборудование — как в src/renderer/studio.mjs.
+// Студия группы прежних версий: варианты внешности персонажа, роли и оборудование.
 const LOOK_OPTIONS = {
   body: ['m', 'f'],
   skin: ['#fbe3cf', '#f5d3b3', '#f0c8a0', '#e8b98f', '#e0b088', '#d9a27a', '#c8956d', '#b9805a', '#a06a48', '#8a5a3c', '#6e4630'],
@@ -219,15 +235,14 @@ const LOOK_OPTIONS = {
 const STUDIO_ITEMS = ['level2', 'level3', 'level4', 'softbox', 'camera', 'pc', 'mirror', 'sound', 'spot', 'slider', 'lounge', 'neon', 'plant', 'carpet', 'pouf', 'rails', 'robot', 'arri', 'bar', 'telescope'];
 const cleanNick = (value) => String(value ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 const cleanLook = (raw) => Object.fromEntries(Object.entries(LOOK_OPTIONS).filter(([field, options]) => options.includes(raw?.[field])).map(([field]) => [field, raw[field]]));
-const REF_KINDS = new Set(['group', 'student', 'equipment', 'teacher', 'role', 'notice', 'achievement', 'bonus', 'pastwork', 'flagname', 'unit', 'access']);
+const REF_KINDS = new Set(['group', 'student', 'equipment', 'teacher', 'role', 'notice', 'achievement', 'bonus', 'pastwork', 'flagname', 'unit', 'access', 'room', 'discipline']);
 const PAST_WORK_TYPES = ['task', 'practice', 'event'];
 const NOTICE_COLORS = new Set(['blue', 'green', 'yellow', 'red']);
 const MOMENT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-// Виды питомцев. Список совпадает с PET_KINDS в src/renderer/pet.mjs.
+// Виды питомцев прежних версий.
 const PET_KINDS = ['mammoth', 'foal', 'hare', 'lynx', 'owl'];
 // Вид выбран на текущего питомца: студенты его больше не меняют до смерти питомца.
 // Ключ — дата заведения питомца (petSince). Новый питомец меняет ключ, и выбор снова открыт.
-// Правило то же, что petKindLocked в pet.mjs.
 const petKindLockKey = (group) => group.petSince || 'pet';
 const petKindLocked = (group) => Boolean(group.petKindFor) && group.petKindFor === petKindLockKey(group);
 
@@ -305,6 +320,20 @@ function normalizeRef(raw) {
     ref.signalSince = STAMP_RE.test(raw.signalSince ?? '') ? raw.signalSince : '';
     // Флажки преподавателя: жёлтый, красный, синий, зелёный, без повторов и в постоянном порядке.
     ref.flags = FLAG_COLORS.filter((color) => Array.isArray(raw.flags) && raw.flags.includes(color));
+    // Академ или отчисление с даты: студент остаётся в справочнике с историей, но не учится.
+    if (['leave', 'expelled'].includes(raw.status) && DATE_RE.test(raw.statusFrom ?? '')) {
+      ref.status = raw.status;
+      ref.statusFrom = raw.statusFrom;
+    } else {
+      delete ref.status;
+      delete ref.statusFrom;
+    }
+    // История переводов: дата, что сделали, из какой группы и в какую.
+    ref.moves = (Array.isArray(raw.moves) ? raw.moves : [])
+      .filter((move) => DATE_RE.test(move?.date ?? '') && ['move', 'leave', 'return', 'expel'].includes(move?.kind))
+      .map((move) => ({ date: move.date, kind: move.kind, from: String(move.from ?? '').slice(0, 40), to: String(move.to ?? '').slice(0, 40) }))
+      .slice(-40);
+    if (!ref.moves.length) delete ref.moves;
     // Персонаж в студии группы: внешность выбирает сам студент на панели. Роль не хранится —
     // её дают роли в практиках, мероприятиях и заданиях (старая выбранная роль стирается).
     const look = cleanLook(raw.look);
@@ -438,6 +467,27 @@ function normalizeRef(raw) {
     ref.category = String(raw.category ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
     if (!ref.category) delete ref.category;
   }
+  if (raw.kind === 'room') {
+    // Аудитория: другие написания в расписании («Зал 216», «216 ауд.») и место вне колледжа (ЯМК, стадион).
+    ref.name = ref.name.slice(0, 40);
+    ref.aliases = cleanList(raw.aliases).map((name) => name.slice(0, 40)).slice(0, 10);
+    if (!ref.aliases.length) delete ref.aliases;
+    if (raw.outside === true) ref.outside = true;
+    else delete ref.outside;
+    // Панели, которые стоят в этой аудитории: номера устройств. Одна панель — в одной аудитории.
+    ref.panels = (Array.isArray(raw.panels) ? raw.panels : []).filter((id) => ID_RE.test(String(id))).slice(0, 10);
+    if (!ref.panels.length) delete ref.panels;
+  } else {
+    delete ref.aliases;
+    delete ref.outside;
+    delete ref.panels;
+  }
+  if (raw.kind === 'discipline') {
+    // Дисциплина: в каких аудиториях она может проходить. Пусто — в любой.
+    ref.name = ref.name.slice(0, 200);
+    ref.rooms = cleanList(raw.rooms).map((name) => name.slice(0, 40)).slice(0, 20);
+    if (!ref.rooms.length) delete ref.rooms;
+  } else delete ref.rooms;
   const valid = ID_RE.test(ref.id) && ref.name && (raw.kind !== 'student' || ID_RE.test(ref.groupId));
   return valid ? ref : null;
 }
@@ -539,7 +589,7 @@ const CHANGE_DAYS = 180;
 
 /** Поля события, изменения которых попадают в журнал. Служебные метки не нужны. */
 const JOURNAL_FIELDS = ['title', 'type', 'date', 'start', 'end', 'allDay', 'offsite', 'cancelled', 'cancelReason', 'place', 'responsible', 'participants', 'equipment', 'equipmentQty', 'ownCameras', 'prepMinutes', 'notes', 'deadline', 'deadlineDone', 'devices', 'roles', 'handIn', 'decisions', 'workKind', 'team', 'works'];
-const CHANGE_ACTIONS = new Set(['create', 'edit', 'delete', 'create-series', 'delete-range', 'restore', 'approve', 'decline']);
+const CHANGE_ACTIONS = new Set(['create', 'edit', 'delete', 'create-series', 'delete-range', 'restore', 'approve', 'decline', 'schedule-import']);
 
 const plain = (value) => (value === undefined ? null : JSON.parse(JSON.stringify(value)));
 
@@ -621,6 +671,59 @@ function normalizeSkin(raw) {
   return { id: SKIN_ID, kind: 'skin', mode: raw.mode, updatedAt: String(raw.updatedAt ?? ''), updatedBy: String(raw.updatedBy ?? '') };
 }
 
+/**
+ * Грейд, посчитанный главным компьютером по всей истории. Панели и компьютеры преподавателей
+ * хранят не всю историю и показывают баллы из этой записи.
+ */
+const GRADES_ID = '5c1a7e00-0000-4000-8000-000000000002';
+const GRADE_KEYS = ['day', 'late', 'absent', 'task', 'taskLate', 'taskMissed', 'event', 'role', 'practice', 'manual', 'reward', 'conduct'];
+const MAX_GRADE_ROWS = 3000;
+
+function cleanGradeRow(raw) {
+  const name = String(raw?.name ?? '').trim().slice(0, 120);
+  const points = Number(raw?.points);
+  if (!name || !Number.isFinite(points)) return null;
+  const int = (value) => (Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0);
+  const breakdown = Object.fromEntries(GRADE_KEYS.map((key) => [key, int(raw.breakdown?.[key])]));
+  const day = (value) => (DATE_RE.test(String(value ?? '')) ? String(value) : '');
+  return {
+    name,
+    group: String(raw.group ?? '').slice(0, 40),
+    points: Math.max(0, Math.round(points)),
+    level: String(raw.level ?? '').slice(0, 40),
+    breakdown,
+    levelUps: (Array.isArray(raw.levelUps) ? raw.levelUps : []).slice(-10)
+      .map((item) => ({ level: String(item?.level ?? '').slice(0, 40), date: day(item?.date) })).filter((item) => item.level && item.date),
+    // Последние дни расчёта: для сигналов о падении баллов.
+    history: (Array.isArray(raw.history) ? raw.history : []).slice(-14)
+      .filter((item) => day(item?.date))
+      .map((item) => ({
+        date: item.date,
+        sum: int(item.sum),
+        before: int(item.before),
+        after: int(item.after),
+        lost: int(item.lost),
+        items: (Array.isArray(item.items) ? item.items : []).slice(0, 20)
+          .map((change) => ({ kind: String(change?.kind ?? '').slice(0, 20), points: int(change?.points), title: String(change?.title ?? '').slice(0, 120) })),
+      })),
+    earned: int(raw.earned),
+    lost: int(raw.lost),
+  };
+}
+
+function normalizeGrades(raw) {
+  if (String(raw.id) !== GRADES_ID || !STAMP_RE.test(String(raw.at ?? '')) || !Array.isArray(raw.rows)) return null;
+  return {
+    id: GRADES_ID,
+    kind: 'grades',
+    at: raw.at,
+    by: String(raw.by ?? '').slice(0, 80),
+    rows: raw.rows.slice(0, MAX_GRADE_ROWS).map(cleanGradeRow).filter(Boolean),
+    updatedAt: String(raw.updatedAt ?? ''),
+    updatedBy: String(raw.updatedBy ?? ''),
+  };
+}
+
 function normalizeRecord(raw) {
   if (raw && raw.deleted === true) {
     const id = String(raw.id ?? '');
@@ -632,6 +735,7 @@ function normalizeRecord(raw) {
   if (raw?.kind === 'change') return normalizeChange(raw);
   if (raw?.kind === 'proposal') return normalizeProposal(raw);
   if (raw?.kind === 'skin') return normalizeSkin(raw);
+  if (raw?.kind === 'grades') return normalizeGrades(raw);
   if (raw?.kind === 'presence') return normalizePresence(raw);
   if (raw?.kind === 'portal') return normalizePortal(raw);
   return raw?.kind ? normalizeRef(raw) : normalizeEvent(raw);
@@ -722,6 +826,24 @@ class EventStore {
     if (!record) throw new StoreError('invalid', 'Неверный скин');
     await this.write(record);
     return record.mode;
+  }
+
+  /* Грейд с главного компьютера */
+
+  async grades() {
+    return (await this.records()).find((record) => record.id === GRADES_ID && !record.deleted) ?? null;
+  }
+
+  /** Сохраняет грейд, только если баллы изменились: запись большая и расходится по всей сети. */
+  async setGrades(rows, by) {
+    const current = await this.grades();
+    const at = new Date(this.clock()).toISOString();
+    const record = normalizeGrades({ id: GRADES_ID, kind: 'grades', at, by, rows, updatedAt: nextStamp(current?.updatedAt), updatedBy: this.deviceId });
+    if (!record) throw new StoreError('invalid', 'Неверный грейд');
+    const same = current && JSON.stringify(current.rows) === JSON.stringify(record.rows);
+    if (same) return false;
+    await this.write(record);
+    return true;
   }
 
   /* Изменения с панели на утверждение */

@@ -83,13 +83,20 @@ const today = (() => {
   // Добавить событие можно и на клиенте.
   await page.click('#add');
   await page.waitForSelector('#form[open]');
-  await page.fill('#f-title', 'Событие студента');
+  // Новое событие — анкета по шагам: первый вопрос «Что создаём?».
+  await page.waitForSelector('#form .stepquestion:visible:has-text("Что создаём?")');
   // С панели — только практика и мероприятие, занятия и задания добавляют преподаватели.
   const panelTypes = await page.$$eval('#form .targets button[class^="t-"]', (buttons) => buttons.map((b) => b.className.split(' ')[0]));
   assert.deepEqual(panelTypes.filter((c) => ['t-lesson', 't-task', 't-practice', 't-event'].includes(c)), ['t-practice', 't-event']);
   assert.equal(await page.getAttribute('#form .targets .t-event', 'aria-pressed'), 'true');
+  // Выбор типа сразу ведёт к следующему вопросу.
+  await page.click('#form .targets .t-event');
+  await page.fill('#f-title', 'Событие студента');
   const forged = await page.evaluate(() => window.calendar.save({ title: 'Подделка', type: 'lesson', date: '2026-11-03', start: '10:00', end: '11:00', participants: [], equipment: [], devices: [] }, null));
   assert.equal(forged.code, 'teacher-only', 'занятие с панели не сохраняется');
+  // Шаги до проверки, на последнем — отправка.
+  while (await page.isVisible('#f-next')) await page.click('#f-next');
+  await page.waitForSelector('#form .wizardsummary:has-text("Событие студента")');
   // Добавленное с панели ждёт согласования преподавателем.
   assert.equal((await page.textContent('dialog#form button[type=submit]')).trim(), 'Отправить на согласование');
   await page.click('dialog#form button[type=submit]');
@@ -105,28 +112,6 @@ const today = (() => {
   await page.click('#details [aria-label=Закрыть]');
   await refused((id) => window.calendar.approveEvent(id, null), studentEvent.id);
   await refused((id) => window.calendar.declineEvent(id, null), studentEvent.id);
-
-  // Студия группы на панели: студент собирает своего персонажа; покупки — только по порядку.
-  await page.waitForSelector('#studio-open:not([hidden])');
-  await page.click('#studio-open');
-  await page.waitForSelector('#studio[open] .stscene');
-  assert.equal(await page.locator('#studio .studioteam button').count(), 4, 'вся группа в ленте команды');
-  await shot('client-studio');
-  await page.click('#avatar-open');
-  await page.waitForSelector('#avatar[open]');
-  await page.selectOption('#avatar-who', { label: 'Петров' });
-  await page.click('#avatar [data-field="skin"][data-value="#c8956d"]');
-  await page.click('#avatar [data-tab="extra"]');
-  await page.click('#avatar [data-field="acc"][data-value="ushanka"]');
-  await shot('client-avatar');
-  await page.click('#avatar-save');
-  await page.waitForSelector('#avatar', { state: 'hidden' });
-  const petrov = (await page.evaluate(() => window.calendar.directory())).value.find((ref) => ref.kind === 'student' && ref.name === 'Петров');
-  assert.deepEqual([petrov.look.skin, petrov.look.acc, petrov.studioRole], ['#c8956d', 'ushanka', undefined]);
-  assert.equal(petrov.groupId, groupId, 'остальное в записи студента не тронуто');
-  assert.equal((await page.evaluate(() => window.calendar.saveCharacter('нет-такого', {}, ''))).code, 'not-found', 'чужого студента не сохранить');
-  assert.equal((await page.evaluate((id) => window.calendar.buyStudio(id, 'level3'), groupId)).code, 'invalid', 'павильон только после студии');
-  await page.click('#studio [aria-label=Закрыть]');
 
   // На мероприятии только «был» или «не был».
   await page.click('.block:has-text("Концерт на панели")');
